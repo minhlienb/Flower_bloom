@@ -295,21 +295,13 @@ function trackPointer(bounds, signal) {
     enableTilt();
   } else {
     // Safari requires a user gesture before it will deliver sensor events.
-    const button = document.createElement('button');
-    button.className = 'enable-tilt';
-    button.textContent = 'Enable tilt';
-    document.body.append(button);
-    signal.addEventListener('abort', () => button.remove(), { once: true });
-    button.addEventListener('click', async () => {
-      button.disabled = true;
+    window.addEventListener('touchend', async () => {
       try {
         if (await orientation.requestPermission() === 'granted' && !signal.aborted) enableTilt();
       } catch (error) {
         console.warn('Motion permission unavailable', error);
-      } finally {
-        button.remove();
       }
-    }, { signal });
+    }, { capture: true, passive: true, once: true, signal });
   }
   return state;
 }
