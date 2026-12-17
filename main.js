@@ -244,7 +244,7 @@ function createGeometries(shaders) {
   return { lines: make(lineIdx), rim: make(rimIdx), fill: make(fillIdx), count: inst.length, pos, ax, lmax, hull, rebuildOpen };
 }
 
-// ---------- Pointer tracking ----------
+// ---------- Camera input ----------
 function trackPointer(bounds, signal) {
   const state = { x: 0, y: 0, lastMove: 0 };
   const reset = () => { state.x = state.y = 0; state.lastMove = 0; };
@@ -255,9 +255,62 @@ function trackPointer(bounds, signal) {
     state.y = (e.clientY - r.top) / r.height - 0.5;
     state.lastMove = performance.now();
   }, { signal, passive: true });
-  document.documentElement.addEventListener('pointerleave', reset, { signal });
-  addEventListener('pointerup', reset, { signal, passive: true });       // touch: release returns the flower to its rest pose
-  addEventListener('pointercancel', reset, { signal, passive: true });
+  const release = (e) => { if (e.pointerType === 'mouse') reset(); };
+  document.documentElement.addEventListener('pointerleave', release, { signal });
+  addEventListener('pointerup', release, { signal });
+  addEventListener('pointercancel', release, { signal });
+
+  const orientation = window.DeviceOrientationEvent;
+  if (!orientation || !isSecureContext || !navigator.maxTouchPoints) return state;
+
+  let angle, pitch, roll;
+  function tilt({ beta, gamma }) {
+    if (!Number.isFinite(beta) || !Number.isFinite(gamma) || document.hidden) return;
+    const rotation = screen.orientation?.angle ?? window.orientation ?? 0;
+    if (rotation !== angle) {
+      angle = rotation;
+      pitch = beta;
+      roll = gamma;
+      reset();
+      return;
+    }
+    // Equivalent Euler readings can flip at vertical. Use the nearest tilt.
+    const dy = (beta - pitch + 450) % 180 - 90;
+    const dx = (gamma - roll + 270) % 180 - 90;
+    const rad = THREE.MathUtils.degToRad(angle);
+    const c = Math.cos(rad), s = Math.sin(rad);
+    // A 15° tilt reaches the same camera offset as the viewport edge.
+    const x = THREE.MathUtils.clamp((dx * c + dy * s) / 30, -0.5, 0.5);
+    const y = THREE.MathUtils.clamp((dy * c - dx * s) / 30, -0.5, 0.5);
+    if (Math.abs(x - state.x) + Math.abs(y - state.y) < 0.01) return;
+    state.x = x;
+    state.y = y;
+    state.lastMove = performance.now();
+  }
+  function enableTilt() {
+    addEventListener('deviceorientation', tilt, { signal });
+    document.addEventListener('visibilitychange', () => { angle = undefined; reset(); }, { signal });
+  }
+  if (typeof orientation.requestPermission !== 'function') {
+    enableTilt();
+  } else {
+    // Safari requires a user gesture before it will deliver sensor events.
+    const button = document.createElement('button');
+    button.className = 'enable-tilt';
+    button.textContent = 'Enable tilt';
+    document.body.append(button);
+    signal.addEventListener('abort', () => button.remove(), { once: true });
+    button.addEventListener('click', async () => {
+      button.disabled = true;
+      try {
+        if (await orientation.requestPermission() === 'granted' && !signal.aborted) enableTilt();
+      } catch (error) {
+        console.warn('Motion permission unavailable', error);
+      } finally {
+        button.remove();
+      }
+    }, { signal });
+  }
   return state;
 }
 
@@ -428,6 +481,9 @@ async function initScene(shaders) {
     const pr = renderer.getPixelRatio();              // gl_FragCoord uses device pixels, not CSS pixels
     cauU.uRes.value.set(w * pr, h * pr);              // maintain caustic wave density on retina displays
     dustU.uPixel.value = pr;                          // maintain dust particle size in physical pixels on retina displays
+    const density = Math.min(1, (navigator.maxTouchPoints ? Math.min(w, h) : w) / 800);
+    dust.geometry.setDrawRange(0, Math.round(DUST.n * density));
+    foregroundDust.geometry.setDrawRange(0, Math.round(foregroundDust.geometry.attributes.position.count * density));
     dustU.uSpreadX.value = Math.max(0.45, Math.min(1, (w / h) / 1.45));  // portrait: maintain desktop dust density
     measureLayout();                                  // cache scrollMax + secBounds on resize to avoid layout reads each frame
     onScroll();
@@ -687,7 +743,7 @@ async function initScene(shaders) {
     p0kCur = Math.max(1, (FRAME.flowerW / FRAME.p0Fill)
       / (2 * Math.tan(THREE.MathUtils.degToRad(P0.cam.fov / 2)) * camera.aspect) / FRAME.p0Dist);
     {
-      // Freeze idle orbit while the mouse is moving; petal shader time continues uninterrupted.
+      // Freeze idle orbit during camera input; petal shader time continues uninterrupted.
       if (!pointer.lastMove || nowMs - pointer.lastMove > 800) orbitTime += dt;
       const ease = 1 - Math.exp(-dt * 4);
       const strength = THREE.MathUtils.lerp(0.5, 2, THREE.MathUtils.clamp(scrollBlend, 0, 1));
