@@ -14,13 +14,15 @@ html.has-cursor,html.has-cursor :is(a,button){cursor:none}
   fill:none;stroke:var(--ink);stroke-width:3;stroke-linecap:round}
 .mf-cursor{position:fixed;top:0;left:0;z-index:10;pointer-events:none;color:var(--ink);transition:opacity .15s}
 .mf-cursor.-hidden{opacity:0}
-.mf-cursor::before{content:'';position:absolute;inset:-5px;border-radius:50%;background:currentColor;
+.mf-cursor::before{content:'';position:absolute;inset:-16px;border-radius:50%;background:currentColor;
+  box-shadow:0 0 0 1px rgba(13,13,22,.4),0 1px 6px rgba(13,13,22,.3);
   transition:transform .22s,opacity .22s}
-.mf-cursor.-pointer::before{transform:scale(4);opacity:.25}
+.mf-cursor.-pointer::before{transform:scale(3);opacity:.4}
 .mf-cursor.-active::before{transform:scale(.7)}
-.mf-cursor-inner::after{content:'';position:absolute;inset:-16px;border:2px solid transparent;
+.mf-cursor-inner::after{content:'';position:absolute;inset:-32px;border:4px solid transparent;
   border-right-color:currentColor;border-radius:50%;transform:rotate(var(--bearing,0rad));opacity:0;transition:opacity .16s}
-.mf-cursor.guiding:not(.-pointer) .mf-cursor-inner::after{opacity:.8}
+.mf-cursor.guiding .mf-cursor-inner::after{opacity:.8}
+.mf-cursor.guiding.-pointer .mf-cursor-inner::after{inset:-56px}
 
 /* ---------- Loading (agency-style): text + hairline + %, curtain slides up ---------- */
 html.is-loading{overflow:hidden}   /* only lock scrolling, without changing scrollHeight, so ScrollTrigger measures correctly */
@@ -69,6 +71,29 @@ canvas{position:fixed;inset:0;display:block;z-index:1;opacity:1;transition:opaci
 .verse cite{display:block;margin-top:16px;font:italic 400 clamp(16px,1.3vw,19px)/1.4 'Cormorant Garamond',Georgia,serif;
   letter-spacing:.02em;text-transform:none;color:color-mix(in srgb,var(--ink) 70%,transparent)}
 .verse cite a{color:inherit;text-underline-offset:.2em}
+.stack{display:grid;gap:inherit;justify-self:start;min-width:0}
+.stack .sectitle{width:fit-content}
+@property --reveal-width{syntax:"<length>";inherits:false;initial-value:0px}
+.stack{
+  mask-image:linear-gradient(black,black),linear-gradient(black,black);
+  mask-repeat:no-repeat;mask-composite:exclude;
+  mask-position:0 0,var(--cut-x,0px) var(--cut-y,0px);
+  mask-size:100% 100%,var(--reveal-width) var(--cut-size,0px)}
+body:has(.stack-overlay.open) .stack{--reveal-width:var(--cut-size)}
+.stack-overlay{position:fixed;top:0;left:0;z-index:9;pointer-events:none;
+  aspect-ratio:1;box-sizing:border-box;background:white;mix-blend-mode:difference;
+  display:grid;align-content:center;padding-left:4vmin;white-space:pre;color:#333;
+  font:italic 500 min(5.6vw,9.5vh)/1.2 'Cormorant Garamond',Georgia,serif}
+.stack-overlay span{font:400 min(1.4vw,2.4vh)/1.6 Inter,system-ui,sans-serif;letter-spacing:.12em}
+@media (prefers-reduced-motion:no-preference){
+  .stack,.stack-overlay{transition:--reveal-width .36s cubic-bezier(.4,0,.2,1)}
+  .stack-overlay{transition-property:clip-path}
+  body:has(.stack-overlay.open) .stack,.stack-overlay.open{
+    transition-duration:.52s;transition-timing-function:cubic-bezier(.22,1,.36,1)}
+}
+.stack-overlay{clip-path:inset(0 100% 0 0)}
+.stack-overlay.open{clip-path:inset(0)}
+body:has(.stack-overlay.open) .mf-cursor{color:#0d0d16}
 .verse{opacity:0;transform:translateY(22px);
   transition:opacity 1.5s ease .25s,transform 1.5s cubic-bezier(.16,.8,.24,1) .25s,color .7s cubic-bezier(.4,0,.2,1)}
 .sec.vin .verse{opacity:1;transform:none}

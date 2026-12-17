@@ -1,6 +1,32 @@
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-const links = document.querySelectorAll('a[href], button:enabled');
+const targets = document.querySelectorAll('a[href], button:enabled, .stack .sectitle');
+const overlay = document.createElement('div');
+overlay.className = 'stack-overlay';
+overlay.setAttribute('aria-hidden', 'true');
+const label = document.createElement('span');
+label.textContent = 'main stack';
+overlay.append(label, 'GSAP\nCSS\nHTML\nReactJS');
+document.body.append(overlay);
 let follower, x, y, lastMove;
+
+function updateOverlay(target) {
+  const stack = target?.closest('.vin .stack');
+  if (!stack) {
+    overlay.classList.remove('open');
+    return;
+  }
+  const title = stack.querySelector('.sectitle').getBoundingClientRect();
+  const size = Math.min(innerWidth * .34, innerHeight * .58);
+  const top = Math.max(16, Math.min(innerHeight - size - 16, title.top + title.height / 2 - size * .67));
+  const left = Math.min(title.right, innerWidth - size - 16);
+  const bounds = stack.getBoundingClientRect();
+  stack.style.setProperty('--cut-x', `${left - bounds.left}px`);
+  stack.style.setProperty('--cut-y', `${top - bounds.top}px`);
+  stack.style.setProperty('--cut-size', `${size}px`);
+  overlay.style.transform = `translate(${left}px,${top}px)`;
+  overlay.style.width = `${size}px`;
+  overlay.classList.add('open');
+}
 const ns = 'http://www.w3.org/2000/svg';
 const trail = document.createElementNS(ns, 'svg');
 trail.classList.add('cursor-trail');
@@ -27,21 +53,24 @@ function drawTrail(now) {
     pool.push(trail.removeChild(trail.firstChild));
   }
   for (const path of trail.children) {
-    path.setAttribute('opacity', .55 * (1 - ((now - path.born) / 180) ** 4));
+    path.setAttribute('opacity', .18 * (1 - ((now - path.born) / 180) ** 4));
   }
   frame = trail.firstChild || now - lastMove < 220 ? requestAnimationFrame(drawTrail) : 0;
 }
 
 function guide() {
   if (!follower) return;
-  let nearest = 180, angle;
-  for (const link of links) {
-    const box = link.getBoundingClientRect();
+  let nearest = Infinity, angle;
+  for (const target of targets) {
+    const section = target.closest('.sec');
+    if (section && !section.classList.contains('vin')) continue;
+    const box = target.getBoundingClientRect();
     if (!box.width || box.bottom < 0 || box.top > innerHeight) continue;
     const dx = box.left + box.width / 2 - x;
     const dy = box.top + box.height / 2 - y;
     const distance = Math.hypot(dx, dy);
-    if (distance < nearest && link.checkVisibility?.({opacityProperty: true}) !== false) {
+    if (distance < nearest && (section || distance < 180) &&
+        target.checkVisibility?.({opacityProperty: !section}) !== false) {
       nearest = distance;
       angle = Math.atan2(dy, dx);
     }
@@ -51,6 +80,7 @@ function guide() {
 }
 
 function reset() {
+  overlay.classList.remove('open');
   if (!follower) return;
   cancelAnimationFrame(frame);
   frame = 0;
@@ -62,9 +92,11 @@ function reset() {
 }
 
 window.addEventListener('pointermove', event => {
-  if (event.pointerType !== 'mouse' || reduced.matches || event.target.closest('input, textarea, [contenteditable]')) return reset();
+  if (event.pointerType !== 'mouse' || event.target.closest('input, textarea, [contenteditable]')) return reset();
   x = event.clientX;
   y = event.clientY;
+  if (overlay.classList.contains('open') !== !!event.target.closest('.vin .stack')) updateOverlay(event.target);
+  if (reduced.matches) return;
   lastMove = performance.now();
   if (!follower) {
     follower = new MouseFollower({initialPos: [x, y], speed: .22, skewing: 2});
@@ -83,7 +115,19 @@ window.addEventListener('pointermove', event => {
 window.addEventListener('pointerdown', event => {
   if (event.pointerType !== 'mouse') reset();
 });
-window.addEventListener('scroll', guide, {passive: true});
+function refreshOverlay() {
+  if (overlay.classList.contains('open')) updateOverlay(document.elementFromPoint(x, y));
+}
+function refreshCursor() {
+  refreshOverlay();
+  guide();
+}
+const activation = new MutationObserver(refreshCursor);
+for (const section of document.querySelectorAll('.sec:has(.stack, a[href], button:enabled)')) {
+  activation.observe(section, {attributeFilter: ['class']});
+}
+window.addEventListener('resize', refreshCursor);
+window.addEventListener('scroll', refreshCursor, {passive: true});
 window.addEventListener('blur', reset);
 document.documentElement.addEventListener('pointerleave', reset);
 reduced.addEventListener('change', reset);
