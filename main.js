@@ -665,8 +665,9 @@ async function initScene(shaders) {
       // Freeze idle orbit while the mouse is moving; petal shader time continues uninterrupted.
       if (!pointer.lastMove || nowMs - pointer.lastMove > 800) orbitTime += dt;
       const ease = 1 - Math.exp(-dt * 4);
-      parallaxX += (pointer.x * 0.6 - parallaxX) * ease;
-      parallaxY += (pointer.y * 0.4 - parallaxY) * ease;
+      const strength = THREE.MathUtils.lerp(0.5, 2, THREE.MathUtils.clamp(scrollBlend, 0, 1));
+      parallaxX += (pointer.x * 0.15 * strength - parallaxX) * ease;
+      parallaxY += (pointer.y * 0.1 * strength - parallaxY) * ease;
       const t = orbitTime, TAU = Math.PI * 2;
       group.position.x = Math.sin(t * TAU / ORBIT.px) * ORBIT.rx;
       group.position.y = Math.cos(t * TAU / ORBIT.py) * ORBIT.ry + (P0.py - P1.py) * s;
@@ -692,10 +693,15 @@ async function initScene(shaders) {
     const fovNow = THREE.MathUtils.lerp(P0.cam.fov, P1.cam.fov, 1 - s);
     if (fovNow !== camera.fov) { camera.fov = fovNow; camera.updateProjectionMatrix(); }   // Update the projection only when the field of view changes.
     cameraTarget.set(THREE.MathUtils.lerp(p0Look.x, P1.cam.lookX, 1 - s), THREE.MathUtils.lerp(p0Look.y, P1.cam.lookY, 1 - s), 0);
-    cameraOffset.copy(camera.position).sub(cameraTarget)
+    // Orbit around the flower while preserving the neutral composition.
+    cameraOffset.copy(camera.position).sub(group.position)
       .applyAxisAngle(orbitY, parallaxX)
       .applyAxisAngle(orbitX, parallaxY);
-    camera.position.copy(cameraTarget).add(cameraOffset);
+    camera.position.copy(group.position).add(cameraOffset);
+    cameraTarget.sub(group.position)
+      .applyAxisAngle(orbitY, parallaxX)
+      .applyAxisAngle(orbitX, parallaxY)
+      .add(group.position);
     camera.lookAt(cameraTarget);
     renderer.render(scene, camera);
     if (!firstFrame) { firstFrame = true; firstFrameResolve(); }   // first frame drawn -> loader may close
