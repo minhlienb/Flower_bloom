@@ -13,11 +13,11 @@ body{color:var(--ink);font-family:Inter,system-ui,sans-serif;-webkit-font-smooth
 canvas{position:fixed;inset:0;display:block}
 #scroll{height:400vh}
 
-/* Khung viền in: hai đường hairline lồng nhau, như bìa sách cao cấp */
+/* Print-style frame: two nested hairlines, like a luxury book cover */
 .frame{position:fixed;inset:26px;border:1px solid var(--hair);pointer-events:none;z-index:3}
 .frame::after{content:'';position:absolute;inset:6px;border:1px solid rgba(234,229,243,.05)}
 
-/* Vòng quỹ đạo chậm: ellipse hairline + vệ tinh nhỏ, 150s/vòng */
+/* Slow orbit: hairline ellipse + small satellite, 150s per revolution */
 .orbit{position:fixed;left:50%;top:50%;width:min(88vmin,780px);aspect-ratio:1;
   transform:translate(-50%,-50%) rotate(-11deg) scaleY(.8);pointer-events:none;z-index:1}
 .orbit::before{content:'';position:absolute;inset:0;border:1px solid rgba(234,229,243,.10);border-radius:50%}
@@ -27,7 +27,7 @@ canvas{position:fixed;inset:0;display:block}
   transform:scaleY(1.25);box-shadow:0 0 14px 2px rgba(234,229,243,.30)}
 @keyframes spin{to{transform:rotate(360deg)}}
 
-/* Lớp chữ: micro-label giãn chữ, headline serif nghiêng lớn */
+/* Text layer: letter-spaced micro-label, large italic serif headline */
 .ui{position:fixed;inset:0;pointer-events:none;z-index:4}
 .eyebrow{position:fixed;top:54px;left:58px;font:300 10px/1 Inter,system-ui,sans-serif;
   letter-spacing:.38em;text-transform:uppercase;color:color-mix(in srgb,var(--ink) 66%,transparent)}
@@ -47,7 +47,7 @@ canvas{position:fixed;inset:0;display:block}
 .pageno{position:fixed;right:58px;bottom:40px;font:300 10px/1 Inter,system-ui,sans-serif;
   letter-spacing:.3em;color:color-mix(in srgb,var(--ink) 60%,transparent);font-variant-numeric:tabular-nums}
 
-/* Sâu thẳm: vignette tối dần ra rìa, grain phim phủ trên cùng */
+/* Depth: vignette darkens towards the edges, film grain overlays everything */
 .vignette{position:fixed;inset:0;pointer-events:none;z-index:2;
   background:radial-gradient(ellipse at center,transparent 52%,rgba(4,4,9,.55) 100%)}
 .grain{position:fixed;inset:0;pointer-events:none;z-index:5;opacity:.05;
@@ -79,40 +79,40 @@ canvas{position:fixed;inset:0;display:block}
 <script>
 const N = 120, M = 28;
 const LAYERS = [{ n: 9, s: 0.47, off: 0, delay: 0 }, { n: 9, s: 0.30, off: 20, delay: 0.35 }];
-// Toạ độ y-hướng-lên, gốc (0,0) = nhụy. Rìa cánh là đường S (Bézier bậc 3).
+// Coordinates have y pointing up, origin (0,0) = flower center. The petal edge is an S-curve (cubic Bézier).
 const Q = [[40, 370], [160, 510], [310, 270], [470, 430]];
 const AXIS_ANG = Math.atan2(400, 255);
-const TILT = { x: 0.32, y: 0.45, ease: 0.028 };  // nghiêng nhẹ hơn, lười hơn: cảm giác nặng, đắt tiền
-// Chìm trong nước: tóc/cánh trôi lơ lửng, neo ở nhụy, đầu cánh tự do và trễ nhịp so với gốc.
-// Năng lượng = độ lớn vận tốc cuộn đã làm mượt; hướng cuộn tạo dòng chảy kéo đầu cánh trôi ngược lại.
+const TILT = { x: 0.32, y: 0.45, ease: 0.028 };  // gentler, slower tilt: a weighty, luxurious feel
+// Submerged: strands/petals float, anchored at the center, with tips free and lagging behind the base.
+// Energy = smoothed scroll velocity magnitude; scroll direction creates a current that pulls petal tips the other way.
 const FLOW = {
-  restEnergy: 0.14,   // mức trôi chậm khi không cuộn
-  velFull: 1800,      // px/s tương ứng năng lượng tối đa (nhạy hơn: cuộn vừa đã thấy dòng)
-  attack: 10, decay: 1.4, kickDecay: 6,  // 1/s: dâng nhanh, tan vừa phải — đắt tiền nhưng không ì
-  speedRest: 0.4, speedActive: 2.0,      // tốc độ thời gian của trường dòng chảy
-  amp: 70,            // độ trôi tối đa của đầu cánh (đơn vị thế giới)
-  scale: 140,         // kích thước "xoáy" của trường dòng chảy
-  drag: 110,          // độ kéo của dòng cuộn lên đầu cánh
+  restEnergy: 0.14,   // slow drift level when not scrolling
+  velFull: 1800,      // px/s corresponding to maximum energy (more sensitive: moderate scrolling shows a current)
+  attack: 10, decay: 1.4, kickDecay: 6,  // 1/s: rises quickly, decays moderately — luxurious but not sluggish
+  speedRest: 0.4, speedActive: 2.0,      // flow field time speed
+  amp: 70,            // maximum petal tip drift (world units)
+  scale: 140,         // flow field "vortex" size
+  drag: 110,          // scroll current pull on petal tips
   radius: 300,
 };
-// Lớp nền khi idle: sóng phấp phới chậm hơn trước. Khi cuộn, trọng số giảm dần để dòng nước chiếm ưu thế.
+// Idle base layer: fluttering waves slower than before. During scrolling, its weight decreases so the water current dominates.
 const WIND = { amp: 46, period: 3.4, fadeOnScroll: 0.6 };
-// Quỹ đạo tự thân khi idle: hoa trôi rất chậm trên đường ellipse + "thở" scale — như vật thể lơ lửng.
+// Autonomous idle orbit: the flower drifts very slowly along an ellipse + "breathes" in scale, like a floating object.
 const ORBIT = { rx: 26, ry: 18, px: 110, py: 137, rz: 0.05, pz: 170, breathe: 0.012, pb: 23 };
-// Bảng màu nền tối: mực tím trên giấy đen, chữ ngà. Đổi bảng bằng ?palette=warm trên URL.
+// Dark background palette: purple ink on black paper, ivory text. Change palette with ?palette=warm in the URL.
 const PALETTES = {
   cool: { ramp: ['#ff3d5a', '#c02ad0', '#8e56ea', '#c0adf4', '#b9c3ff'], deep: '#5a35c8',
           glow: { halo: '#6b3df5', mid: '#d930a0', core: '#ff4d5c', streak: '#ff5966' }, bg: ['#0d0d16', '#171226'], ink: '#eae5f3' },
   warm: { ramp: ['#f6aa0e', '#7c2262', '#a057a1', '#c694cb', '#f9dfe4'], deep: '#450724',
           glow: { halo: '#a057a1', mid: '#7c2262', core: '#f6aa0e', streak: '#fcd17b' }, bg: ['#150c11', '#251119'], ink: '#f2e7dc' },
 };
-// Ánh sáng có hướng: ảnh B sáng dần về phía trên-phải (~43° theo hồi quy độ sáng), tối dần về dưới-trái.
-const LIGHT = { angle: 43, tone: 0.25, hi: 0.18, alpha: 0.2 };  // góc (độ); độ ngả tông đậm; độ sáng thêm; chênh độ đậm nét
-const SPRING = { k: 6, c: 2.2 };  // lò xo hơi dưới tắt dần cho dòng cuộn: có chút quá đà rồi lắng lại
+// Directional light: image B gets brighter towards the upper right (~43° from brightness regression), darker towards the lower left.
+const LIGHT = { angle: 43, tone: 0.25, hi: 0.18, alpha: 0.2 };  // angle (degrees); dark tone bias; added brightness; stroke opacity difference
+const SPRING = { k: 6, c: 2.2 };  // slightly underdamped spring for scroll current: a little overshoot before settling
 const bez = (a, b, c, d, t) => { const k = 1 - t; return k*k*k*a + 3*k*k*t*b + 3*k*t*t*c + t*t*t*d; };
 
 function createGeometries() {
-  const pos = new Float32Array(N * M * 3); // z = vị trí nét trong cánh (0..1)
+  const pos = new Float32Array(N * M * 3); // z = stroke position within the petal (0..1)
   for (let i = 0; i < N; i++) {
     const t = i / (N - 1), s = 2 * t - 1;
     const A = [bez(Q[0][0], Q[1][0], Q[2][0], Q[3][0], t), bez(Q[0][1], Q[1][1], Q[2][1], Q[3][1], t)];
@@ -155,8 +155,8 @@ function createGeometries() {
   const make = (idx) => {
     const g = new THREE.InstancedBufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    g.setAttribute('iData', new THREE.InstancedBufferAttribute(d1, 4));   // góc xoay, tỉ lệ, lật gương, hạt giống
-    g.setAttribute('iData2', new THREE.InstancedBufferAttribute(d2, 2));  // góc khi còn nụ, độ trễ nở
+    g.setAttribute('iData', new THREE.InstancedBufferAttribute(d1, 4));   // rotation angle, scale, mirror, seed
+    g.setAttribute('iData2', new THREE.InstancedBufferAttribute(d2, 2));  // bud angle, bloom delay
     g.setIndex(idx);
     g.instanceCount = inst.length;
     return g;
@@ -165,7 +165,7 @@ function createGeometries() {
 }
 
 const GLSL_FLOW = `#define R0 ${FLOW.radius.toFixed(1)}\n#define FLOW_SCALE ${FLOW.scale.toFixed(1)}\n#define DRAG ${FLOW.drag.toFixed(1)}\n#define WIND_AMP ${WIND.amp.toFixed(1)}\n#define WIND_PERIOD ${WIND.period.toFixed(1)}\n`;
-// Trường dòng chảy chậm, trơn, tính trong không gian của cả bông hoa (các cánh chồng nhau trôi cùng hướng như cùng một khối nước).
+// Slow, smooth flow field computed in flower space (overlapping petals drift together as if in the same body of water).
 const VERT = GLSL_FLOW + `
 attribute vec4 iData; attribute vec2 iData2;
 uniform float uOpen, uAmp, uEnergy, uPhase, uDrift, uTime, uWind, uLmax;
@@ -180,7 +180,7 @@ vec3 flow(vec2 r, float t){
 }
 void main(){
   vec2 p = position.xy;
-  // Lớp 1 (idle): sóng phấp phới dọc cánh, neo ở nhụy
+  // Layer 1 (idle): fluttering waves along the petal, anchored at the center
   float u = clamp(dot(p, uAxis) / uLmax, 0.0, 1.1);
   float tm = uTime / WIND_PERIOD, ph = iData.w;
   float wv = sin(6.28318 * (1.6*u - tm + 0.45*position.z + ph)) + 0.22 * sin(6.28318 * (3.2*u - 2.0*tm + 0.8*position.z + 2.0*ph));
@@ -191,12 +191,12 @@ void main(){
   float rot = mix(iData2.x, iData.x, o), c = cos(rot), s = sin(rot);
   vec2 q = vec2(p.x * iData.z, p.y);
   vec2 r = vec2(c*q.x - s*q.y, s*q.x + c*q.y) * sc;
-  vLight = dot(r / R0, uLight);                         // vị trí so với hướng sáng: >0 phía sáng, <0 phía tối
+  vLight = dot(r / R0, uLight);                         // position relative to light direction: >0 lit side, <0 dark side
   float rho = clamp(length(r) / R0, 0.0, 1.2);
-  float anchor = pow(rho, 1.6);                         // Lớp 2 (nước): neo ở nhụy, đầu cánh trôi tự do
-  vec3 f = flow(r + vec2(iData.w * 120.0, position.z * 45.0), uPhase - rho * 1.2);  // đầu cánh trễ nhịp so với gốc
+  float anchor = pow(rho, 1.6);                         // Layer 2 (water): anchored at the center, petal tips drift freely
+  vec3 f = flow(r + vec2(iData.w * 120.0, position.z * 45.0), uPhase - rho * 1.2);  // petal tips lag behind the base
   vec3 off = f * uAmp * uEnergy * anchor;
-  off.y += uDrift * DRAG * pow(rho, 1.4);               // dòng chảy do cuộn: kéo đầu cánh trôi ngược hướng
+  off.y += uDrift * DRAG * pow(rho, 1.4);               // scroll-driven current: pulls petal tips in the opposite direction
   vG = clamp(dot(p, uGdir) / 520.0, 0.0, 1.0); vO = o; vCrest = f.z * anchor;
   gl_Position = projectionMatrix * modelViewMatrix * vec4(r + off.xy, off.z + d * 0.8 * sc + iData2.y * 25.0, 1.0);
 }`;
@@ -208,14 +208,14 @@ void main(){
   c = mix(c, uC2, smoothstep(0.1,0.32,vG));
   c = mix(c, uC3, smoothstep(0.32,0.65,vG));
   c = mix(c, uC4, smoothstep(0.65,1.0,vG));
-  c = mix(c, uDeep, uLightK.x * max(-vLight, 0.0));     // phía xa nguồn sáng ngả sang tông đậm
-  c = mix(c, vec3(1.0), uLightK.y * max(vLight, 0.0));  // phía gần nguồn sáng sáng hơn
-  c = mix(c, vec3(1.0), 0.25 * max(vCrest, 0.0));       // phần cánh trôi về phía người xem bắt sáng hơn
+  c = mix(c, uDeep, uLightK.x * max(-vLight, 0.0));     // side away from the light shifts to a darker tone
+  c = mix(c, vec3(1.0), uLightK.y * max(vLight, 0.0));  // side near the light is brighter
+  c = mix(c, vec3(1.0), 0.25 * max(vCrest, 0.0));       // petal portions drifting towards the viewer catch more light
   float a = uAlpha * mix(0.3, 1.0, smoothstep(0.0,0.3,vG)) * mix(0.4, 1.0, vO) * (1.0 + 0.4 * uEnergy) * (1.0 - uLightK.z * vLight);
   gl_FragColor = vec4(c, a);
 }`;
 const GLOW_VERT = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';
-// Vầng nhụy: ánh sáng khúc xạ qua nước (méo nhẹ, chớp sáng chậm), mạnh lên khi có năng lượng.
+// Center halo: light refracted through water (slight distortion, slow flashes), intensifying with energy.
 const GLOW_FRAG = `
 uniform float uEnergy, uPhase; uniform vec3 uHalo, uMid, uCore, uStreak; varying vec2 vUv;
 void main(){
@@ -234,8 +234,8 @@ void main(){
   gl_FragColor = vec4(c, A * (1.0 - smoothstep(0.85, 1.0, r)));
 }`;
 
-// Theo dõi con trỏ, chuẩn hoá về [-0.5, 0.5] theo khung của `bounds` (không phụ thuộc kích thước cửa sổ).
-// Nghe ở window để lớp chữ/UI phủ lên canvas không chặn mất sự kiện.
+// Track the pointer, normalized to [-0.5, 0.5] within `bounds` (independent of window size).
+// Listen on window so text/UI layers over the canvas do not block events.
 function trackPointer(bounds, signal) {
   const state = { x: 0, y: 0 };
   addEventListener('pointermove', (e) => {
@@ -248,14 +248,14 @@ function trackPointer(bounds, signal) {
 }
 
 function initScene() {
-  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });  // giữ buffer để chụp canvas (devtools/screenshot) không bị trắng
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });  // preserve the buffer so canvas captures (devtools/screenshot) are not blank
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   document.body.appendChild(renderer.domElement);
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(35, 1, 10, 4000);
   const G = createGeometries();
   const PAL = PALETTES[new URLSearchParams(location.search).get('palette')] || PALETTES.cool;
   document.documentElement.style.background = `radial-gradient(ellipse at center, ${PAL.bg[0]} 0%, ${PAL.bg[1]} 100%) fixed`;
-  document.documentElement.style.setProperty('--ink', PAL.ink);   // chữ ngà theo bảng màu
+  document.documentElement.style.setProperty('--ink', PAL.ink);   // ivory text from the palette
   const pno = document.getElementById('pno');
   const onScroll = () => {
     if (!pno) return;
@@ -290,12 +290,12 @@ function initScene() {
     camera.aspect = w / h; camera.position.z = 760 / (2 * Math.tan(THREE.MathUtils.degToRad(17.5)) * Math.min(1, camera.aspect));
     camera.updateProjectionMatrix();
   };
-  const ac = new AbortController(), { signal } = ac;       // gỡ mọi listener bằng một lệnh abort()
+  const ac = new AbortController(), { signal } = ac;       // remove all listeners with one abort() call
   addEventListener('resize', fit, { signal }); fit();
-  // CỐ Ý bỏ qua prefers-reduced-motion: đây là trang nghệ thuật, chuyển động chính là nội dung.
+  // INTENTIONALLY ignore prefers-reduced-motion: this is an art page, and motion is the content.
   const pointer = trackPointer(renderer.domElement, signal);
 
-  // Cuộn -> xung có dấu. ScrollTrigger chỉ báo vận tốc; làm mượt và lò xo nằm ở vòng lặp bên dưới.
+  // Scroll -> signed impulse. ScrollTrigger only reports velocity; smoothing and the spring are in the loop below.
   let kick = 0, trigger = null;
   if (window.gsap && window.ScrollTrigger) {
     gsap.registerPlugin(ScrollTrigger);
@@ -316,12 +316,12 @@ function initScene() {
     const target = kick, mag = Math.abs(target); kick *= Math.exp(-dt * FLOW.kickDecay);
     energy += (mag - energy) * (1 - Math.exp(-dt * (mag > energy ? FLOW.attack : FLOW.decay)));
     driftVel += (SPRING.k * (target - drift) - SPRING.c * driftVel) * dt; drift += driftVel * dt;
-    phase += dt * (FLOW.speedRest + FLOW.speedActive * energy);  // cộng dồn thời gian để dòng chảy không giật khi đổi năng lượng
+    phase += dt * (FLOW.speedRest + FLOW.speedActive * energy);  // accumulate time so the flow does not jump when energy changes
     U.uEnergy.value = rest + (1 - rest) * energy; U.uPhase.value = phase; U.uDrift.value = drift;
     U.uTime.value = clock.elapsedTime;
     U.uWind.value = 1 - WIND.fadeOnScroll * energy;
-    // Quỹ đạo tự thân: trôi ellipse rất chậm, nghiêng nhẹ, "thở" theo scale — vật thể lơ lửng, không bao giờ đứng yên.
-    // (chạy cả khi OS bật reduce-motion — bypass có chủ đích)
+    // Autonomous orbit: very slow elliptical drift, gentle tilt, "breathing" scale — a floating object that never stands still.
+    // (runs even when the OS enables reduced motion — intentional bypass)
     {
       const t = clock.elapsedTime, TAU = Math.PI * 2;
       group.position.x = Math.sin(t * TAU / ORBIT.px) * ORBIT.rx;

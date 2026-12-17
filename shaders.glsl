@@ -2,16 +2,16 @@
 // Flower — Three.js GLSL Shaders
 // ============================================================
 
-// ---------- VERT (cánh hoa chính) ----------
+// ---------- VERT (main petal) ----------
 attribute vec4 iData;
 attribute vec3 iData2;
-attribute vec4 iRot;      // bake theo uOpen: cos(rot), sin(rot), sc^1.6, sc^1.4
-attribute vec2 aPetal;    // bake: u (dọc trục), u^1.25
-attribute vec3 aBake;     // bake: rho gốc, rho^1.6, rho^1.4 (tính từ dáng nghỉ)
+attribute vec4 iRot;      // baked according to uOpen: cos(rot), sin(rot), sc^1.6, sc^1.4
+attribute vec2 aPetal;    // bake: u (along the axis), u^1.25
+attribute vec3 aBake;     // bake: original rho, rho^1.6, rho^1.4 (calculated from the rest shape)
 
 uniform float uOpen, uAmp, uEnergy, uPhase, uDrift, uTime, uWind, uLmax;
 uniform vec2 uGdir, uAxis, uLight;
-uniform vec3 uC0, uC1, uC2, uC3, uC4, uDeep, uLightK;   // màu tính ở vertex (rẻ hơn hàng triệu fragment)
+uniform vec3 uC0, uC1, uC2, uC3, uC4, uDeep, uLightK;   // color calculated per vertex (cheaper than millions of fragments)
 
 varying vec4 vCol;
 
@@ -25,28 +25,28 @@ vec3 flow(vec2 r, float t) {
 
 void main() {
   vec2 p = position.xy;
-  // Lớp 1 (idle): sóng phấp phới dọc cánh, neo ở nhụy
-  float u = aPetal.x;                                   // đã bake: dot(p, uAxis)/uLmax, clamp 0..1.1
+  // Layer 1 (idle): fluttering waves along the petal, anchored at the flower center
+  float u = aPetal.x;                                   // baked: dot(p, uAxis)/uLmax, clamped to 0..1.1
   float tm = uTime / WIND_PERIOD, ph = iData.w;
   float wv = sin(6.28318 * (1.6 * u - tm + 0.45 * position.z + ph)) +
               0.22 * sin(6.28318 * (3.2 * u - 2.0 * tm + 0.8 * position.z + 2.0 * ph));
-  float d = WIND_AMP * uWind * aPetal.y * wv;           // aPetal.y = pow(u, 1.25) đã bake
+  float d = WIND_AMP * uWind * aPetal.y * wv;           // aPetal.y = pow(u, 1.25), baked
   p += vec2(-uAxis.y, uAxis.x) * d * 0.6 - uAxis * (d * d / (2.0 * uLmax)) * 0.6;
-  float oa = iData2.y, ob = max(iData2.z, oa + 0.001);   // nở trong khoảng open [oa, ob]
+  float oa = iData2.y, ob = max(iData2.z, oa + 0.001);   // opens over the range [oa, ob]
   float o = smoothstep(0.0, 1.0, clamp((uOpen - oa) / (ob - oa), 0.0, 1.0));
   float sc = iData.y * mix(0.35, 1.0, o);
-  float c = iRot.x, s = iRot.y;                         // cos/sin đã bake theo instance
+  float c = iRot.x, s = iRot.y;                         // cos/sin baked per instance
   vec2 q = vec2(p.x * iData.z, p.y);
   vec2 r = vec2(c * q.x - s * q.y, s * q.x + c * q.y) * sc;
-  float vLight = dot(r / R0, uLight);                   // vị trí so với hướng sáng: >0 phía sáng, <0 phía tối
-  float rho = aBake.x * sc;                             // xoay không đổi độ dài: |r|/R0 = |p|/R0 * sc
+  float vLight = dot(r / R0, uLight);                   // position relative to light direction: >0 lit side, <0 dark side
+  float rho = aBake.x * sc;                             // rotation preserves length: |r|/R0 = |p|/R0 * sc
   float anchor = aBake.y * iRot.z;                      // pow(rho, 1.6)
-  vec3 f = flow(r + vec2(iData.w * 120.0, position.z * 45.0), uPhase - rho * 1.2);  // đầu cánh trễ nhịp so với gốc
+  vec3 f = flow(r + vec2(iData.w * 120.0, position.z * 45.0), uPhase - rho * 1.2);  // petal tip lags behind the base
   vec3 off = f * uAmp * uEnergy * anchor;
   off.y += uDrift * DRAG * aBake.z * iRot.w;            // pow(rho, 1.4)
   float vG = clamp(dot(p, uGdir) / 520.0, 0.0, 1.0);
   float vCrest = f.z * anchor;
-  // Tính màu + alpha 1 lần cho mỗi vertex thay vì từng fragment (60k vertex vs hàng triệu fragment).
+  // Calculate color + alpha once per vertex instead of per fragment (60k vertices vs millions of fragments).
   vec3 col = mix(uC0, uC1, smoothstep(0.0, 0.1, vG));
   col = mix(col, uC2, smoothstep(0.1, 0.32, vG));
   col = mix(col, uC3, smoothstep(0.32, 0.65, vG));
@@ -60,25 +60,25 @@ void main() {
   gl_Position = projectionMatrix * modelViewMatrix * vec4(r + off.xy, off.z + d * 0.8 * sc + iData2.y * 25.0, 1.0);
 }
 
-// ---------- FRAG (cánh hoa chính) ----------
+// ---------- FRAG (main petal) ----------
 uniform float uAlpha;
 
 varying vec4 vCol;
 
 void main() {
-  gl_FragColor = vec4(vCol.rgb, vCol.a * uAlpha);      // chỉ 1 varying + 1 nhân — fragment gần như miễn phí
+  gl_FragColor = vec4(vCol.rgb, vCol.a * uAlpha);      // just 1 varying + 1 multiply — fragment is almost free
 }
 
-// ---------- GLOW_VERT (vầng nhụy) ----------
+// ---------- GLOW_VERT (flower center glow) ----------
 varying vec2 vUv;
 void main() {
   vUv = uv;
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
 }
 
-// ---------- GLOW_FRAG (vầng nhụy) ----------
-// Mask halo/mid/core/streak đã bake sẵn vào RGBA texture (bake lúc load, xem bakeGlowTexture).
-// Runtime chỉ 1 texture fetch + tint theo uniform; lõi trắng suy ra từ core^4.1 nên không cần mask thứ 5.
+// ---------- GLOW_FRAG (flower center glow) ----------
+// Halo/mid/core/streak masks are baked into an RGBA texture at load time; see bakeGlowTexture.
+// At runtime, only 1 texture fetch + uniform tint; the white core comes from core^4.1, so no fifth mask is needed.
 uniform sampler2D uGlowTex;
 uniform float uEnergy, uPhase;
 uniform vec3 uHalo, uMid, uCore, uStreak;
@@ -90,7 +90,7 @@ void main() {
   vec2 uv = vUv + (0.5 * wob) * vec2(sin(vUv.y * 12.0 + uPhase * 0.9),
                                     cos(vUv.x * 12.0 - uPhase * 0.7));
   vec4 M = texture2D(uGlowTex, uv);              // R=halo, G=mid, B=core, A=streak
-  float h = M.b * M.b * M.b * M.b;               // lõi trắng ≈ core^4.1, ^4 đủ và rẻ hơn pow
+  float h = M.b * M.b * M.b * M.b;               // white core ≈ core^4.1; ^4 is sufficient and cheaper than pow
   float boost = 1.0 + 0.5 * uEnergy;
   vec3 c = mix(uHalo, uMid, M.g);
   c = mix(c, uCore, M.b);

@@ -106,16 +106,16 @@ input[type=range]::-moz-range-thumb{width:9px;height:9px;border:0;border-radius:
   'use strict';
 
   // ============================================================
-  // Setup — chép nguyên từ panel "Xuất ra main.js" của debug/petal_bud
+  // Setup — copied from the "Export to main.js" panel in debug/petal_bud
   // ============================================================
-  let AXIS_ANG = 1.0033;                                     // 57.48° (JSON có thể ghi đè)
+  let AXIS_ANG = 1.0033;                                     // 57.48° (JSON can override)
   const Q = [[40, 370], [160, 510], [310, 270], [470, 430]];
   const W = { w0: 0, w1: 63, w2: 49, t1: 0.30, t2: 0.72 };   // st = n*s*0 · c1 = .3A + n*s*63 · c2 = .72A + n*s*49
   const RES = { N: 120, M: 28 };
-  const HUE = { curl: 0.56, wrap: 0.8, tilt: 1.45, base: 40 };   // bloom v3 (reflex −0.12 nằm trong shader)
+  const HUE = { curl: 0.56, wrap: 0.8, tilt: 1.45, base: 40 };   // bloom v3 (reflex −0.12 is in the shader)
   const MOTION = { tau: 0.28, zeta: 0.55, stagger: 0.35, seedLag: 0.08, massOuter: 1.12 };
-  const LAYERS = [{ n: 9, s: 0.47, off: 0 }, { n: 9, s: 0.30, off: 20 }];   // ngoài trước, trong sau
-  const DUR = 5, RATE = 240;                                  // timeline 5 s, mô phỏng 240 Hz
+  const LAYERS = [{ n: 9, s: 0.47, off: 0 }, { n: 9, s: 0.30, off: 20 }];   // outer first, inner later
+  const DUR = 5, RATE = 240;                                  // 5 s timeline, 240 Hz simulation
 
   const FLOW = { radius: 300, scale: 140, drag: 160, amp: 82 };
   const WIND = { amp: 46, period: 3.4 };
@@ -126,7 +126,7 @@ input[type=range]::-moz-range-thumb{width:9px;height:9px;border:0;border-radius:
   const num = (v, d = 2) => (+v).toFixed(d);
   const $ = (id) => document.getElementById(id);
 
-  // ---------- shader: FRAG từ shaders.glsl, VERT từ debug/bloom_v3.glsl ----------
+  // ---------- shader: FRAG from shaders.glsl, VERT from debug/bloom_v3.glsl ----------
   const banner = $('banner');
   const parseChunks = (all) => {
     const re = /^[ \t]*\/\/[ \t]*-{3,}[ \t]*([A-Z][A-Z0-9_]*)/gm;
@@ -157,7 +157,7 @@ input[type=range]::-moz-range-thumb{width:9px;height:9px;border:0;border-radius:
     $('view').innerHTML = '<div class="no3d">Không có shader → chỉ hiện timeline.<br>Chạy HTTP ở thư mục gốc để có khung 3D.</div>';
   }
 
-  // ---------- hình học: y hệt createGeometries() với setup này ----------
+  // ---------- geometry: identical to createGeometries() with this setup ----------
   function buildPetal() {
     const N = RES.N, M = RES.M, V = N * M;
     const pos = new Float32Array(V * 3), aPetal = new Float32Array(V * 2), aBake = new Float32Array(V * 3);
@@ -199,7 +199,7 @@ input[type=range]::-moz-range-thumb{width:9px;height:9px;border:0;border-radius:
     return { pos, aPetal, aBake, lineIdx, rimIdx, fillIdx, lmax, ax };
   }
 
-  // ---------- 18 cánh: hướng radial cố định, độ mở do iOpen ----------
+  // ---------- 18 petals: fixed radial direction, openness controlled by iOpen ----------
   let insts = [];
   function buildInsts() {
     insts = [];
@@ -219,10 +219,10 @@ input[type=range]::-moz-range-thumb{width:9px;height:9px;border:0;border-radius:
     return insts;
   }
 
-  // ---------- mô phỏng trước 18 lò xo (ζ<1) ở 240 Hz ----------
+  // ---------- pre-simulate 18 springs (ζ<1) at 240 Hz ----------
   const LEN = Math.round(DUR * RATE);
   let curves = [], stats = [], allSettled = 0;
-  // đo 2 cực trị + thời điểm lắng từ chính mảng mẫu (dùng cho cả lò xo và curve tự vẽ)
+  // Measure 2 extrema + settling time from the sample array (for both springs and hand-drawn curves)
   function measure(arr, from, to, i0) {
     const up = to > from;
     let iP = i0, iR = -1;
@@ -263,14 +263,14 @@ input[type=range]::-moz-range-thumb{width:9px;height:9px;border:0;border-radius:
   }
 
   // ============================================================
-  // Sửa curve tay: keyframe per-cánh, nội suy Hermite (Catmull-Rom).
-  // Cánh có keyframe KHÔNG dùng lò xo nữa; bỏ keyframe là về lò xo.
+  // Manual curve editing: per-petal keyframes, Hermite interpolation (Catmull-Rom).
+  // Petals with keyframes no longer use springs; removing keyframes restores springs.
   // ============================================================
   const kfs = new Map();
   const kfOf = (k) => kfs.get(k);
 
-  // Hermite MONOTONE (Fritsch–Carlson): đi qua đúng từng keyframe, không tự nảy thêm giữa 2 điểm —
-  // nên "quán tính" trong hình chỉ đến từ curve, và mock_p-1 phát lại y hệt những gì thấy ở đây.
+  // MONOTONE Hermite (Fritsch–Carlson): passes through each keyframe without extra bounces between points —
+  // so visible "inertia" comes only from the curve, and mock_p-1 replays exactly what is shown here.
   function slopes(pts) {
     const n = pts.length, m = new Array(n);
     if (n < 2) return m.fill(0);
@@ -311,12 +311,12 @@ input[type=range]::-moz-range-thumb{width:9px;height:9px;border:0;border-radius:
     allSettled = stats.reduce((m, s) => Math.max(m, s ? s.settle : 0), 0);
   }
 
-  // seed keyframe từ curve lò xo hiện tại: 0 · đỉnh · nảy · lắng · hết
+  // Seed keyframes from the current spring curve: 0 · peak · bounce · settle · end
   function ensureKf(k) {
     if (kfs.has(k)) return kfs.get(k);
     const arr = curves[k], st = stats[k], to = ui.dir === 1 ? 1 : 0;
     const ts = [0, DUR, st.tPeak, st.tRebound, st.settle];
-    for (let t = 0.5; t < DUR; t += 0.5) ts.push(t);            // mẫu nền 0.5 s: tách keyframe gần như không đổi hình
+    for (let t = 0.5; t < DUR; t += 0.5) ts.push(t);            // 0.5 s base samples: splitting keyframes barely changes the shape
     ts.sort((a, b) => a - b);
     const uniq = ts.filter((t, i, a) => i === 0 || t - a[i - 1] > 0.03).map((t) => Math.min(DUR, Math.max(0, t)));
     const pts = uniq.map((t) => [t, arr[Math.min(LEN - 1, Math.round(t * RATE))]]);
@@ -324,20 +324,20 @@ input[type=range]::-moz-range-thumb{width:9px;height:9px;border:0;border-radius:
     kfs.set(k, pts);
     return pts;
   }
-  // ---------- preset hình sin ----------
-  // v(t) = 1 − e^(−damp·t) · cos(2π t / period): bắt đầu đúng 0, vượt 1 ở nửa chu kỳ đầu,
-  // rồi dao động tắt dần quanh P0 (1.000). Dùng làm "quán tính" có hình sin thay vì lò xo.
+  // ---------- sine preset ----------
+  // v(t) = 1 − e^(−damp·t) · cos(2π t / period): starts at 0, exceeds 1 in the first half-cycle,
+  // then oscillates with decay around P0 (1.000). Used for sinusoidal "inertia" instead of a spring.
   const SINE = { period: 1.2, damp: 2.6, step: 0.15 };
   function sinePreset(k = ui.sel) {
     const v = (t) => 1 - Math.exp(-SINE.damp * t) * Math.cos((2 * Math.PI * t) / SINE.period);
     const ts = [];
-    for (let t = 0; t <= DUR + 1e-6; t += SINE.step) ts.push(t);           // mẫu đều
-    for (let n = 1; n * SINE.period * 0.5 <= DUR; n++) ts.push((n * SINE.period) / 2);   // đúng các đỉnh/đáy
+    for (let t = 0; t <= DUR + 1e-6; t += SINE.step) ts.push(t);           // uniform samples
+    for (let n = 1; n * SINE.period * 0.5 <= DUR; n++) ts.push((n * SINE.period) / 2);   // exact peaks/troughs
     ts.push(DUR);
     const uniq = ts.map((t) => Math.min(DUR, Math.max(0, t))).sort((a, b) => a - b)
       .filter((t, i, a) => i === 0 || t - a[i - 1] > 0.02);
     const pts = uniq.map((t) => [+t.toFixed(3), +v(t).toFixed(4)]);
-    pts[0][1] = 0; pts[pts.length - 1][1] = 1;                              // neo hai đầu: nụ -> P0
+    pts[0][1] = 0; pts[pts.length - 1][1] = 1;                              // anchor endpoints: bud -> P0
     kfs.set(k, pts);
     applyKfs(); invalidateStatic(); setTime(ui.time); updateStats();
     return pts;
@@ -474,7 +474,7 @@ input[type=range]::-moz-range-thumb{width:9px;height:9px;border:0;border-radius:
   }
   const resetView = () => { view.target.set(0, 0, 90); view.radius = 1150; view.theta = 1.05; view.phi = 1.12; };
 
-  // dựng lại lưới cánh (Q / AXIS_ANG / N / M đổi) — thay attribute rồi dispose để three cấp lại buffer
+  // Rebuild petal mesh (Q / AXIS_ANG / N / M changed) — replace attributes and dispose so three reallocates buffers
   function rebuildGeom() {
     Object.assign(built, buildPetal());
     if (!renderer) return;
@@ -521,7 +521,7 @@ input[type=range]::-moz-range-thumb{width:9px;height:9px;border:0;border-radius:
     invalidateStatic();
     setTime(ui.time);
   }
-  // bake lại iRot/iData (+ iData2) trên GPU sau khi đổi s/lớp hay nạp JSON
+  // Re-bake iRot/iData (+ iData2) on the GPU after changing s/layer or loading JSON
   function syncInstAttrs() {
     if (!renderer) return;
     group.children.forEach((o) => {
@@ -570,7 +570,7 @@ input[type=range]::-moz-range-thumb{width:9px;height:9px;border:0;border-radius:
   slider($('shape'), 's lớp ngoài', () => LAYERS[0].s, (v) => { LAYERS[0].s = v; rescaleLayers(); }, 0.2, 0.7, 0.01, 2);
   slider($('shape'), 's lớp trong', () => LAYERS[1].s, (v) => { LAYERS[1].s = v; rescaleLayers(); }, 0.15, 0.6, 0.01, 2);
 
-  // hướng chạy
+  // Playback direction
   [['Nở 0 → 1', 1], ['Khép 1 → 0', 0]].forEach(([label, v]) => {
     const b = document.createElement('button');
     b.textContent = label; b.className = ui.dir === v ? 'on' : '';
@@ -599,7 +599,7 @@ input[type=range]::-moz-range-thumb{width:9px;height:9px;border:0;border-radius:
     ].map(([a, b]) => `<span>${a}</span><b>${b}</b>`).join('');
   }
 
-  // ---------- dock: timeline / curve (lớp tĩnh vẽ lại khi cần, playhead vẽ mỗi frame) ----------
+  // ---------- dock: timeline / curve (static layer redrawn as needed, playhead drawn every frame) ----------
   const dock = $('dockcv'), dctx = dock.getContext('2d');
   const layer = document.createElement('canvas'), lctx = layer.getContext('2d');
   let staticDirty = true, DW = 0, DH = 0;
@@ -623,7 +623,7 @@ input[type=range]::-moz-range-thumb{width:9px;height:9px;border:0;border-radius:
   function drawDock() {
     sizeDock();
     if (staticDirty) {
-      lctx.clearRect(0, 0, DW, DH);                        // layer tĩnh phải xoá, nếu không tab trước còn lẫn
+      lctx.clearRect(0, 0, DW, DH);                        // clear static layer to avoid remnants of the previous tab
       (ui.tab === 'tl' ? drawTimelineStatic : drawCurveStatic)(lctx, DW, DH);
       staticDirty = false;
     }
@@ -664,7 +664,7 @@ input[type=range]::-moz-range-thumb{width:9px;height:9px;border:0;border-radius:
       const y0 = top + li * laneH, y1 = y0 + laneH - 4;
       const mapY = (v) => y1 - ((v - lo) / (hi - lo)) * (y1 - y0);
       if (lane.strong) { ctx.fillStyle = 'rgba(255,255,255,.045)'; ctx.fillRect(PAD_L, y0, w - PAD_L - PAD_R, laneH); }
-      // mốc 1.0 (P0)
+      // 1.0 (P0) marker
       ctx.strokeStyle = 'rgba(234,229,243,.09)';
       ctx.beginPath(); ctx.moveTo(PAD_L, mapY(1)); ctx.lineTo(w - PAD_R, mapY(1)); ctx.stroke();
       ctx.fillStyle = lane.strong ? C.sel : C.text; ctx.font = '9px ui-monospace,Menlo,monospace';
@@ -700,7 +700,7 @@ input[type=range]::-moz-range-thumb{width:9px;height:9px;border:0;border-radius:
       ctx.beginPath(); ctx.moveTo(PAD_L, y1 + 3); ctx.lineTo(w - PAD_R, y1 + 3); ctx.stroke();
     });
     ctx.strokeStyle = C.edge; ctx.beginPath(); ctx.moveTo(PAD_L, top); ctx.lineTo(PAD_L, h - 4); ctx.stroke();
-    // mốc tất cả cánh lắng
+    // Marker for all petals settled
     const xs = xAt(allSettled);
     ctx.strokeStyle = 'rgba(246,170,14,.35)'; ctx.setLineDash([3, 3]);
     ctx.beginPath(); ctx.moveTo(xs, top); ctx.lineTo(xs, h - 4); ctx.stroke(); ctx.setLineDash([]);
@@ -743,7 +743,7 @@ input[type=range]::-moz-range-thumb{width:9px;height:9px;border:0;border-radius:
       ctx.font = '9px ui-monospace,Menlo,monospace';
       ctx.fillText(label + ' ' + num(v, 3), Math.min(x + 5, w - 76), y - 5);
     };
-    if (kfs.has(k)) {                                   // keyframe: điểm kéo được
+    if (kfs.has(k)) {                                   // keyframe: draggable point
       kfs.get(k).forEach(([t, v]) => {
         const x = xAt(t), y = mapY(v);
         ctx.beginPath(); ctx.arc(x, y, 3.2, 0, Math.PI * 2);
@@ -758,7 +758,7 @@ input[type=range]::-moz-range-thumb{width:9px;height:9px;border:0;border-radius:
     ctx.fillText('open(t) · cánh #' + k + (insts[k].layer === 0 ? ' (ngoài)' : ' (trong)') + ' đậm · 17 cánh còn lại mờ', PAD_L + 6, y1 - 4);
   }
 
-  // ---------- scrub / chọn cánh ----------
+  // ---------- scrub / select petal ----------
   let scrub = false, kfDrag = -1;
   const timeFromX = (clientX) => {
     const r = dock.getBoundingClientRect();
@@ -834,12 +834,12 @@ input[type=range]::-moz-range-thumb{width:9px;height:9px;border:0;border-radius:
     if (hit < 0) return;
     e.preventDefault();
     const pts = kfs.get(ui.sel);
-    if (pts.length <= 2) return;                       // giữ tối thiểu 2 điểm
+    if (pts.length <= 2) return;                       // keep at least 2 points
     pts.splice(hit, 1);
     paintKf();
   });
 
-  // ô chọn cánh (dựng sau khi có insts)
+  // Petal selector (built after insts are available)
   function buildPicker() {
     const sel = $('selpetal');
     sel.innerHTML = '';
@@ -882,8 +882,8 @@ input[type=range]::-moz-range-thumb{width:9px;height:9px;border:0;border-radius:
   });
 
   // ============================================================
-  // params.json — xuất/nhận "thông số đã edit", nằm CÙNG CẤP với index.html
-  // (File System Access API để ghi thẳng vào thư mục; fallback: tải file về)
+  // params.json — export/import edited parameters, located alongside index.html
+  // (File System Access API writes directly to the folder; fallback: download the file)
   // ============================================================
   const PARAMS_URL = './params.json';
   let fileHandle = null;
@@ -980,7 +980,7 @@ input[type=range]::-moz-range-thumb{width:9px;height:9px;border:0;border-radius:
     }
   }
 
-  // gọn hoá các cặp số [x, y] để file dễ đọc
+  // Compact [x, y] pairs to make the file readable
   const compactPairs = (txt) => txt.replace(/\[\s*(-?[\d.]+(?:e[-+]?\d+)?),\s*(-?[\d.]+(?:e[-+]?\d+)?)\s*\]/g, '[$1, $2]');
 
   async function saveParams() {
@@ -1021,7 +1021,7 @@ input[type=range]::-moz-range-thumb{width:9px;height:9px;border:0;border-radius:
   if (SH) initGL();
   syncInputs();
   setTime(0);
-  await loadParams();                     // params.json cùng thư mục (nếu có) sẽ ghi đè mặc định
+  await loadParams();                     // params.json in the same folder (if present) overrides defaults
   addEventListener('resize', () => { resizeGL(); invalidateStatic(); });
   if (renderer) resizeGL();
 

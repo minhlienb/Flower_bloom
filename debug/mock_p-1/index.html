@@ -5,12 +5,12 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Fleur — mock P0 · nở bung</title>
 <!--
-  Mock trạng thái P0 của trang chính, KHÔNG có HUD/timeline.
-  - Nạp ../timeline/params.json (Q · N/M · bloom v3 · motion).
-  - Dựng đúng P0 của main.js (camera + neo hull + tilt + orbit).
-  - CHỈ giữ nở bung: không intro, không độ trễ, không xoay — camera/tư thế đứng yên ở P0,
-    cánh chạy 18 lò xo từ nụ (open 0) tới 1 (có quá đà + nảy lại).
-  - Debug bằng console như trang chính: window.flower.getState() / .stats() / .replay()
+  Mock the main page's P0 state, with NO HUD/timeline.
+  - Load ../timeline/params.json (Q · N/M · bloom v3 · motion).
+  - Reproduce main.js P0 (camera + hull anchor + tilt + orbit).
+  - Keep ONLY blooming: no intro, delay, or rotation — camera/pose stay at P0,
+    with 18 petal springs running from bud (open 0) to 1 (with overshoot + bounce).
+  - Debug via console as on the main page: window.flower.getState() / .stats() / .replay()
 -->
 <style>
   html,body{height:100%;margin:0;background:#0d0d15;overflow:hidden}
@@ -34,25 +34,25 @@
   'use strict';
 
   // ============================================================
-  // P0 của main.js — để mock đứng đúng chỗ như trang chính
+  // P0 from main.js — position the mock as on the main page
   // ============================================================
   const P0 = {
     rx: 0.1157, ry: -0.1849, rz: 0.05, py: 16.9, scale: 1,
     cam: { x: 40, y: -515, z: 650, fov: 37 },
   };
-  const P0_ANCHOR = { right: 1.1, bottom: -0.9 };     // NDC: mép phải hoa 105% ngang, đáy 95% cao
+  const P0_ANCHOR = { right: 1.1, bottom: -0.9 };     // NDC: flower right edge at 105% width, bottom at 95% height
   const FRAME = { flowerW: 534, p0Fill: 0.85, p0Dist: Math.hypot(P0.cam.x, P0.cam.y, P0.cam.z) };
-  const RUN = 3.0;                                   // TỔNG thời gian chạy: rơi + bung, đúng 3 s
-  // RƠI TỪ TRÊN XUỐNG: gia tốc đều (ease-in), chạm đúng P0 rồi dừng (không nảy: chỉ còn 2 pha rơi + bung)
+  const RUN = 3.0;                                   // TOTAL duration: fall + bloom, exactly 3 s
+  // FALL FROM ABOVE: constant acceleration (ease-in), stopping at P0 (no bounce: only fall + bloom phases)
   const FALL = { dist: 340, dur: 0.95 };
-  // MOTION của riêng mock (params.json chỉ cấp HÌNH DÁNG cánh): lò xo ζ<1 -> bung quá rồi nảy nhẹ
-  const MOTION = { tau: 0.28, zeta: 0.55, stagger: 0, seedLag: 0.08, massOuter: 1.12 };   // stagger 0: cánh trong KHÔNG trễ hơn lớp ngoài
+  // Mock-specific MOTION (params.json only supplies petal SHAPE): spring ζ<1 -> overshoot and slight bounce
+  const MOTION = { tau: 0.28, zeta: 0.55, stagger: 0, seedLag: 0.08, massOuter: 1.12 };   // stagger 0: inner petals do NOT lag behind outer layer
   const FLOW = { radius: 300, scale: 140, drag: 160, amp: 82 };
   const WIND = { amp: 46, period: 3.4 };
   const GLSL_FLOW = `#define R0 ${FLOW.radius.toFixed(1)}\n#define FLOW_SCALE ${FLOW.scale.toFixed(1)}\n`
     + `#define DRAG ${FLOW.drag.toFixed(1)}\n#define WIND_AMP ${WIND.amp.toFixed(1)}\n#define WIND_PERIOD ${WIND.period.toFixed(1)}\n`;
 
-  // bảng màu "cool" mặc định của main.js
+  // Default "cool" palette from main.js
   const PAL = {
     ramp: ['#ff3d5a', '#c02ad0', '#8e56ea', '#c0adf4', '#b9c3ff'], deep: '#5a35c8',
     glow: { halo: '#6b3df5', mid: '#d930a0', core: '#ff4d5c', streak: '#ff5966' },
@@ -60,7 +60,7 @@
   };
   const LIGHT = { angle: 43, tone: 0.25, hi: 0.18, alpha: 0.2 };
 
-  // ---------- setup hình học: mặc định = params.json hiện tại, file ghi đè ----------
+  // ---------- geometry setup: defaults = current params.json, overridden by file ----------
   const DEFAULTS = {
     axis: 1.0033,
     Q: [[40, 370], [160, 510], [310, 270], [470, 430]],
@@ -123,7 +123,7 @@
   P.petal.N = Math.max(16, Math.min(200, Math.round(P.petal.N)));
   P.petal.M = Math.max(6, Math.min(48, Math.round(P.petal.M)));
 
-  // ---------- dựng một cánh (y hệt createGeometries của main.js, thay bằng P) ----------
+  // ---------- build one petal (same as main.js createGeometries, using P) ----------
   function buildPetal() {
     const { N, M, w0, w1, w2, t1, t2 } = P.petal, Q = P.Q, V = N * M;
     const pos = new Float32Array(V * 3), aPetal = new Float32Array(V * 2), aBake = new Float32Array(V * 3);
@@ -165,14 +165,14 @@
     return { pos, aPetal, aBake, lineIdx, rimIdx, fillIdx, lmax, ax };
   }
 
-  // ---------- curve nở lấy từ params.json ----------
-  // Chuẩn hoá: thời gian tính lại từ điểm đầu của curve (0 s), giá trị kéo hai đầu về đúng 0 (nụ) và 1 (P0),
-  // GIỮ NGUYÊN phần vượt đích / nảy lại ở giữa — đó chính là "quán tính" đã vẽ trong timeline.
+  // ---------- bloom curve from params.json ----------
+  // Normalize: time starts at the first curve point (0 s), values scale endpoints to 0 (bud) and 1 (P0),
+  // PRESERVING intermediate overshoot / bounce — the "inertia" drawn in the timeline.
   const RAW_KF = (PJSON && PJSON.keyframes) ? PJSON.keyframes : null;
 
-  // Nhịp: NHANH từ đầu tới đỉnh (đoạn bung), CHẬM lại ở đoạn bounce/lắng.
-  // Chia curve tại đỉnh rồi co/giãn thời gian hai bên — tại đỉnh tiếp tuyến = 0 nên không gãy vận tốc.
-  const TIMING = { rise: 0.55, tail: 1.6 };     // rise < 1: bung nhanh hơn; tail > 1: nảy/lắng chậm hơn
+  // Timing: FAST from start to peak (bloom), SLOWER during bounce/settling.
+  // Split the curve at the peak and rescale time on each side — tangent = 0 at the peak, so velocity stays continuous.
+  const TIMING = { rise: 0.55, tail: 1.6 };     // rise < 1: faster bloom; tail > 1: slower bounce/settling
 
   function normCurve(raw) {
     if (!Array.isArray(raw) || raw.length < 2) return null;
@@ -180,17 +180,17 @@
     const t0 = pts[0][0], t1 = pts[pts.length - 1][0];
     const v0 = pts[0][1], v1 = pts[pts.length - 1][1];
     if (t1 - t0 < 1e-3) return null;
-    const scale = Math.abs(v1 - v0) > 1e-3 ? 1 / (v1 - v0) : 1;      // kéo đầu cuối về 0 → 1
-    const out = pts.map(([t, v]) => [Math.max(0, t - t0), (v - v0) * scale]);   // thời gian tính từ điểm đầu
+    const scale = Math.abs(v1 - v0) > 1e-3 ? 1 / (v1 - v0) : 1;      // scale endpoints to 0 → 1
+    const out = pts.map(([t, v]) => [Math.max(0, t - t0), (v - v0) * scale]);   // time relative to first point
     out[0][0] = 0; out[0][1] = 0;
     out[out.length - 1][1] = 1;
-    // cắt đuôi phẳng: keyframe cuối chỉ giữ tới điểm ĐẦU TIÊN chạm 1 -> settle = lúc hoa yên, không phải hết 5 s
+    // Trim flat tail: keep through the FIRST point reaching 1 -> settle when the flower stops, not after 5 s
     let last = out.length - 1;
     while (last > 1 && Math.abs(out[last - 1][1] - 1) < 1e-3) last--;
     const trimmed = out.slice(0, last + 1);
     trimmed[trimmed.length - 1][1] = 1;
 
-    // --- re-time: nhanh tới đỉnh rồi chậm lại ---
+    // --- re-time: fast to the peak, then slow down ---
     let iP = 0;
     trimmed.forEach((q, i) => { if (q[1] > trimmed[iP][1]) iP = i; });
     const tp = trimmed[iP][0], tailApplies = iP > 0 && iP < trimmed.length - 1;
@@ -204,8 +204,8 @@
       peak: Math.max(...trimmed.map((q) => q[1])), tPeak: tp * TIMING.rise, tailApplies,
     };
   }
-  // Hermite MONOTONE (Fritsch–Carlson): đi qua đúng từng keyframe, không tự nảy thêm giữa 2 điểm.
-  // Nhờ vậy "quán tính" trong hình chỉ đến từ curve bạn vẽ (vượt đích / nảy lại), không phải do nội suy.
+  // MONOTONE Hermite (Fritsch–Carlson): passes through each keyframe without extra bounces between points.
+  // Thus the visible "inertia" comes only from the drawn curve (overshoot / bounce), not interpolation.
   function slopes(pts) {
     const n = pts.length, m = new Array(n);
     if (n < 2) return m.fill(0);
@@ -213,10 +213,10 @@
     for (let i = 0; i < n - 1; i++) d[i] = (pts[i + 1][1] - pts[i][1]) / Math.max(1e-6, pts[i + 1][0] - pts[i][0]);
     m[0] = d[0]; m[n - 1] = d[n - 2];
     for (let i = 1; i < n - 1; i++) {
-      if (d[i - 1] * d[i] <= 0) m[i] = 0;                        // đỉnh/đáy: tiếp tuyến 0 -> giữ đúng cực trị
+      if (d[i - 1] * d[i] <= 0) m[i] = 0;                        // peak/trough: zero tangent preserves extrema
       else {
         const avg = (d[i - 1] + d[i]) / 2, lim = 3 * Math.min(Math.abs(d[i - 1]), Math.abs(d[i]));
-        m[i] = Math.sign(avg) * Math.min(Math.abs(avg), lim);     // chặn để không vọt quá
+        m[i] = Math.sign(avg) * Math.min(Math.abs(avg), lim);     // clamp to prevent overshoot
       }
     }
     return m;
@@ -235,7 +235,7 @@
     return (2 * u3 - 3 * u2 + 1) * p0[1] + (u3 - 2 * u2 + u) * m0 + (-2 * u3 + 3 * u2) * p1[1] + (u3 - u2) * m1;
   }
 
-  // ---------- 18 cánh (hướng radial) + hull dáng nghỉ để neo P0 ----------
+  // ---------- 18 petals (radial direction) + resting hull to anchor P0 ----------
   const B = buildPetal();
   const inst = [];
   P.layers.forEach((L, li) => {
@@ -246,9 +246,9 @@
       inst.push({
         rot: T - eff, s: L.s, mir, seed, layer: li,
         curlK: 0.90 + seed * 0.20, wrapK: 0.92 + seed * 0.16, tiltK: 0.88 + seed * 0.24,
-        tStart: seed * MOTION.seedLag,                          // không độ trễ theo lớp; chỉ lệch vài ms theo seed
+        tStart: seed * MOTION.seedLag,                          // no layer delay; only a few ms of seed-based offset
         tau: MOTION.tau * (0.88 + seed * 0.24) * (li === 0 ? MOTION.massOuter : 1),
-        curve: normCurve(RAW_KF && RAW_KF[String(idx)]),           // curve riêng của cánh (nếu có)
+        curve: normCurve(RAW_KF && RAW_KF[String(idx)]),           // petal-specific curve (if present)
         open: 0, vel: 0,
       });
     }
@@ -276,7 +276,7 @@
     return lo.slice(0, -1).concat(up.slice(0, -1));
   }
   const hull = convexHull();
-  // Ép tổng thời gian bung vừa RUN (3 s) — co giãn thời gian curve, giữ nguyên hình (giá trị) và tỉ lệ
+  // Fit total bloom duration to RUN (3 s) — rescale curve time while preserving its shape (values) and proportions
   {
     const maxStart = Math.max(...inst.map((p) => p.tStart));
     const maxDur = Math.max(...inst.map((p) => (p.curve ? p.curve.dur : 0)));
@@ -285,12 +285,12 @@
       inst.forEach((p) => {
         if (!p.curve) return;
         p.curve.pts.forEach((q) => { q[0] *= k; });
-        delete p.curve.pts._m;                             // slope cache phải tính lại theo thời gian mới
+        delete p.curve.pts._m;                             // slope cache must be recalculated for the new timing
         p.curve.dur *= k; p.curve.tPeak *= k;
       });
     }
   }
-  const LAST_START = Math.max(...inst.map((p) => p.tStart + (p.curve ? p.curve.dur : 0)));   // cánh cuối cùng xong curve
+  const LAST_START = Math.max(...inst.map((p) => p.tStart + (p.curve ? p.curve.dur : 0)));   // last petal to finish its curve
 
   // ---------- three ----------
   if (!SH) return;
@@ -323,7 +323,7 @@
     transparent: true, depthWrite: false, depthTest: false,
   });
 
-  // glow: mask bake 1 lần (chép từ main.js)
+  // glow: bake mask once (copied from main.js)
   function bakeGlowTexture(size) {
     const data = new Uint8Array(size * size * 4);
     const clamp01v = (v) => v < 0 ? 0 : v > 1 ? 1 : v;
@@ -390,14 +390,14 @@
     g.instanceCount = n;
     return g;
   };
-  // độ đậm giống trang chính: fill .05 · gân .20 · viền .62
+  // Opacity as on the main page: fill .05 · veins .20 · edge .62
   [[B.fillIdx, 0.05, THREE.Mesh, 1], [B.lineIdx, 0.20, THREE.LineSegments, 2], [B.rimIdx, 0.62, THREE.LineSegments, 3]]
     .forEach(([idx, alpha, Kind, order]) => {
       const o = new Kind(geo(idx), mat(alpha));
       o.frustumCulled = false; o.renderOrder = order; group.add(o);
     });
 
-  // ---------- camera P0: neo mép phải/đáy bằng hull (giải lặp như main.js) ----------
+  // ---------- P0 camera: anchor right/bottom edges using hull (iterative solve as in main.js) ----------
   const p0Cam = new THREE.PerspectiveCamera(P0.cam.fov, 1, 10, 4000);
   const p0Rot = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(P0.rx, P0.ry, P0.rz, 'XYZ'));
   const tmpV = new THREE.Vector3();
@@ -432,7 +432,7 @@
     p0.cx = cx; p0.cy = cy; p0.cz = cz; p0.lx = lx; p0.ly = ly;
   }
 
-  // dpr theo ngân sách điểm ảnh như main.js
+  // DPR based on pixel budget as in main.js
   const PR_BUDGET = 5.8e6;
   const dprCap = (w, h) => Math.max(1, Math.min(devicePixelRatio, 2, Math.sqrt(PR_BUDGET / Math.max(1, w * h))));
   const fit = () => {
@@ -446,9 +446,9 @@
   addEventListener('resize', fit);
   fit();
 
-  // ---------- trạng thái intro: P(-1) -> P(0) ----------
+  // ---------- intro state: P(-1) -> P(0) ----------
   const S = {
-    time: 0, playing: false, done: false, settled: false, open: 0,   // time = đồng hồ phát (dừng được)
+    time: 0, playing: false, done: false, settled: false, open: 0,   // time = playback clock (pausable)
   };
   const resetBloom = () => {
     S.time = 0; S.done = false; S.settled = false; S.open = 0;
@@ -458,7 +458,7 @@
   const play = () => { if (S.settled) resetBloom(); S.playing = true; };
   const pause = () => { S.playing = false; };
   const replay = () => { resetBloom(); S.playing = true; };
-  // Space: play/pause — nếu đã nở xong thì chạy lại từ nụ. Click canvas: tương tự. R: chạy lại.
+  // Space: play/pause — restart from bud if fully bloomed. Canvas click: same. R: restart.
   const toggle = () => { if (S.playing) pause(); else play(); };
   addEventListener('click', toggle);
   addEventListener('keydown', (e) => {
@@ -466,7 +466,7 @@
     else if (e.key === 'r' || e.key === 'R') replay();
   });
 
-  // ---------- stats (giống trang chính, chỉ ở console) ----------
+  // ---------- stats (as on the main page, console only) ----------
   const FT_N = 240, ftBuf = new Float32Array(FT_N);
   let ftI = 0, ftCount = 0, ftLast = 0;
   const pctl = (arr, p) => arr.length ? arr[Math.max(0, Math.min(arr.length - 1, Math.round(p * (arr.length - 1))))] : 0;
@@ -492,7 +492,7 @@
     return { right: +maxX.toFixed(4), bottom: +minY.toFixed(4) };
   };
 
-  // ---------- vòng lặp ----------
+  // ---------- loop ----------
   const clock = new THREE.Clock();
   let openArr = iOpenAttr.array;
   renderer.setAnimationLoop(() => {
@@ -502,21 +502,21 @@
     ftLast = nowMs;
     const dt = Math.min(clock.getDelta(), 0.05);
     const t = clock.elapsedTime;
-    if (S.playing) S.time += dt;                            // đồng hồ phát: dừng khi pause
-    const since = S.time;                                   // KHÔNG còn envelope tư thế: camera/hoa đứng ở P0
+    if (S.playing) S.time += dt;                            // playback clock: stops when paused
+    const since = S.time;                                   // NO pose envelope: camera/flower stay at P0
 
-    // nở: theo curve của params (hoặc lò xo cho cánh không có curve) — chỉ chạy khi playing
+    // Bloom: follow params curve (or spring for petals without a curve) — only while playing
     if (S.playing && !S.settled) {
       let busy = false, any = 0;
       inst.forEach((p, k) => {
         if (since < p.tStart) { busy = true; openArr[k] = p.open; return; }
         const tl = since - p.tStart;
         if (p.curve) {
-          // bám curve của params: đúng hình đã vẽ (kể cả vượt đích + nảy lại)
+          // Follow params curve: match the drawn shape (including overshoot + bounce)
           p.open = tl >= p.curve.dur ? 1 : hermite(p.curve.pts, tl);
           if (tl < p.curve.dur) busy = true;
         } else {
-          // cánh không có curve: lò xo như cũ
+          // Petals without a curve: spring as before
           const w = 1 / p.tau, c = 2 * MOTION.zeta * w;
           p.vel += (w * w * (1 - p.open) - c * p.vel) * dt;
           p.open += p.vel * dt;
@@ -528,14 +528,14 @@
       iOpenAttr.needsUpdate = true;
       S.open = any;
       if (since >= LAST_START) S.done = true;
-      if (!busy && S.done) { S.settled = true; S.open = 1; S.playing = false; }   // nở xong -> dừng đồng hồ phát
+      if (!busy && S.done) { S.settled = true; S.open = 1; S.playing = false; }   // bloom complete -> stop playback clock
     }
 
-    // CHỈ 2 pha: RƠI (nhanh dần đều) + BUNG (curve). Không orbit/breathe/tilt/gió động.
-    U.uTime.value = 0; U.uPhase.value = 0;                 // đóng băng lớp gió/flow: cánh đứng yên
+    // ONLY 2 phases: FALL (constant acceleration) + BLOOM (curve). No orbit/breathe/tilt/animated wind.
+    U.uTime.value = 0; U.uPhase.value = 0;                 // freeze wind/flow layer: petals stay still
     U.uEnergy.value = 0.16;
     const uFall = clamp01(since / FALL.dur);
-    const fallY = FALL.dist * (1 - uFall * uFall);          // chạm P0 đúng u = 1, không nảy
+    const fallY = FALL.dist * (1 - uFall * uFall);          // reach P0 at u = 1, no bounce
     group.position.x = 0;
     group.position.y = P0.py + fallY;
     group.scale.setScalar(1);
@@ -543,7 +543,7 @@
     group.rotation.y = P0.ry;
     group.rotation.z = P0.rz;
 
-    // camera: đứng yên ở P0 (không zoom, không trồi)
+    // camera: fixed at P0 (no zoom or rise)
     camera.position.set(p0.cx, p0.cy, p0.cz);
     camera.fov = P0.cam.fov;
     camera.lookAt(p0.lx, p0.ly, 0);
@@ -552,7 +552,7 @@
     } catch (err) { if (!window.__loopErr) { window.__loopErr = String(err); console.error('loop:', err); } }
   });
 
-  // ---------- API console: giống trang chính ----------
+  // ---------- console API: same as main page ----------
   window.flower = {
     renderer, scene, camera, group, params: P, motion: MOTION, timing: TIMING, fall: FALL, paramsSource, inst, U,
     get curves() { return inst.map((p) => (p.curve ? { dur: +p.curve.dur.toFixed(3), peak: +p.curve.peak.toFixed(3), tPeak: +p.curve.tPeak.toFixed(3), pts: p.curve.pts } : null)); },
@@ -563,7 +563,7 @@
       cam: camera.position.toArray().map((v) => +v.toFixed(1)),
       fov: camera.fov,
       rot: [group.rotation.x, group.rotation.y, group.rotation.z].map((v) => +v.toFixed(3)),
-      introK: 0, rotK: 0,                                  // đã bỏ envelope tư thế (giữ key cho giống API trang chính)
+      introK: 0, rotK: 0,                                  // pose envelope removed (keys retained to match main page API)
       spin: 0,
       open: +S.open.toFixed(3),
       introDone: S.done, introSettled: S.settled, playing: S.playing,

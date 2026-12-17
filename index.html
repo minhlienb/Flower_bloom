@@ -27,6 +27,9 @@
 <body>
   <!-- Console signature: visible in DevTools (console + elements). English on purpose. -->
   <script>
+    if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+    window.addEventListener('pageshow', function () { window.scrollTo(0, 0); });
+    window.scrollTo(0, 0);
     (function () {
       var h = 'font:600 18px/1.5 Georgia,serif;color:#8fb4ff;letter-spacing:.02em';
       var b = 'font:12px/1.7 ui-monospace,SFMono-Regular,Menlo,monospace;color:#9aa7c7';
@@ -38,7 +41,7 @@
       console.log('%cInspect the scene: type  flower.getState()  or  flower.stats()', b);
     })();
   </script>
-  <!-- Loading: nằm sẵn trong HTML để hiện ngay, không chờ 4 script CDN nối đuôi (~2.6s trên 3G) -->
+  <!-- Loading: present in HTML to appear immediately, without waiting for 4 sequential CDN scripts (~2.6s on 3G) -->
   <div class="loader" id="loader" role="status" aria-label="Loading">
     <div class="loader-inner">
       <p class="loader-mark">Bùi Minh Liên</p>
@@ -51,12 +54,12 @@
     </div>
   </div>
   <script>
-    // Loader tự chạy tiến trình khi main.js chưa tới; main.js báo mốc thật qua window.__load(v).
+    // The loader advances on its own until main.js arrives; main.js reports actual milestones via window.__load(v).
     (function () {
       var de = document.documentElement, fill = document.getElementById('loader-fill');
       var pct = document.getElementById('loader-pct');
       de.classList.add('is-loading');
-      var block = function (e) { e.preventDefault(); };            // chặn cuộn khi còn loader
+      var block = function (e) { e.preventDefault(); };            // block scrolling while the loader is visible
       addEventListener('wheel', block, { passive: false });
       addEventListener('touchmove', block, { passive: false });
       window.__loadT0 = performance.now();
@@ -65,7 +68,7 @@
         if (stopped) return;
         if (!done) {
           var t = (now - window.__loadT0) / 1000;
-          var target = 88 * t / (t + 0.9);                          // bò tới ~88% nếu mạng chậm
+          var target = 88 * t / (t + 0.9);                          // creep towards ~88% on a slow connection
           if (target > p) p += (target - p) * 0.06;
         }
         shown += (p - shown) * 0.16;
@@ -78,8 +81,8 @@
       window.__load = function (v) { if (v >= 100) done = true; if (v > p) p = v; };
       window.__revealLoader = function (cb) {
         if (revealed) { window.__revealMode = window.__revealMode || (cb ? 'app' : 'fallback'); cb && cb(); return; }
-        revealed = true; done = true; stopped = true;              // dừng ngay rAF của loader để không chạm DOM khi kéo rèm
-        window.__revealMode = cb ? 'app' : 'fallback';   // 'fallback' = tự mở khi chờ quá lâu; app sẽ chạy intro ngay khi hoa sẵn sàng
+        revealed = true; done = true; stopped = true;              // stop the loader's rAF immediately to avoid touching the DOM during the curtain transition
+        window.__revealMode = cb ? 'app' : 'fallback';   // 'fallback' = reveal after a long wait; the app starts the intro once the flower is ready
         var el = document.getElementById('loader');
         de.classList.remove('is-loading');
         removeEventListener('wheel', block, { passive: false });
@@ -88,10 +91,10 @@
         fill.style.transform = 'scaleX(1)';
         pct.textContent = '100';
         el.classList.add('is-done');
-        cb && cb();                                                 // intro hoa chạy cùng lúc curtain mở
+        cb && cb();                                                 // run the flower intro as the curtain opens
         setTimeout(function () { el.remove(); }, 1100);
       };
-      // Script lỗi thật (404/mất mạng) -> mở loader sớm để đọc nội dung, không treo
+      // On a genuine script error (404/network loss), reveal early so the content remains accessible.
       addEventListener('error', function (e) {
         var t = e.target;
         if (!t || t.tagName !== 'SCRIPT' || revealed || done) return;
@@ -100,8 +103,8 @@
           setTimeout(function () { if (!revealed) window.__revealLoader(); }, 800);
         }
       }, true);
-      // Chốt an toàn rất dài: chỉ để không treo vĩnh viễn nếu mạng đứng hẳn.
-      // KHÔNG cắt ngang lúc đang tải 800KB (trước đây 9s làm loader tắt sớm).
+      // Very long safety timeout: only prevents an indefinite hang if the network stalls completely.
+      // Do NOT interrupt an 800KB download (the previous 9s timeout dismissed the loader early).
       setTimeout(function () {
         if (revealed || done) return;
         p = 100;
@@ -110,7 +113,7 @@
     })();
   </script>
   <!-- <div class="orbit" aria-hidden="true"><div class="orbit-spin"><i class="sat"></i></div></div> -->
-  <!-- .vignette / .grain đã bỏ — xem Readme.md § "Hiệu ứng đã bỏ" -->
+  <!-- .vignette / .grain removed — see Readme.md § "Hiệu ứng đã bỏ" -->
   <!-- <div class="frame" aria-hidden="true"></div> -->
   <div class="daylight" aria-hidden="true"></div>
   <div class="tone a" aria-hidden="true"></div>
@@ -128,8 +131,8 @@
     <section class="sec">
       <p class="secno">02</p>
       <h2 class="sectitle">About</h2>
-      <blockquote class="verse">About 1.5 years building web systems for Japanese clients —<br>Laravel, FastAPI, React.<br>
-        I work on features from spec to tests, and I use AI to draft code, then verify it.
+      <blockquote class="verse">I'm a software developer with nearly 2 years of experience building web systems for Japanese clients, working with Laravel, FastAPI, and React.<br><br>
+        Beyond my day-to-day work, I've been exploring creative coding since university. I often find myself browsing Awwwards and CSS Design Awards, curious about how expressive layouts, motion, and interactive graphics can make the web feel different.
         <cite>Cloud Nine Solutions · 2025 — now · B.Eng. Software Engineering, Dalat University</cite>
       </blockquote>
     </section>
@@ -162,7 +165,7 @@
       <h2 class="sectitle">Contact</h2>
       <blockquote class="verse">Open to frontend and 3D web teams — Ho Chi Minh City, relocating.<br>
         minhlien2077@gmail.com
-        <cite>github.com/minhlienb · CV on request</cite>
+        <cite>github.com/minhlienb · <a href="https://www.linkedin.com/in/minhlien/">LinkedIn</a> · CV on request</cite>
       </blockquote>
     </section>
   </main>

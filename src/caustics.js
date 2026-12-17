@@ -1,9 +1,9 @@
-// Caustics — bake tile + quad screen-space gắn camera. Tách từ main.js, hành vi giữ nguyên.
-// Tile caustic đã bake 1 lần lúc load; runtime chỉ sample 2 lớp UV trôi, nhân uDay/uEnergy.
-// Gắn thẳng camera, ghi thẳng clip-space nên không tốn matrix.
+// Caustics — baked tile + screen-space quad attached to the camera. Extracted from main.js; behavior unchanged.
+// The caustic tile is baked once on load; at runtime, sample 2 drifting UV layers and multiply by uDay/uEnergy.
+// Attached directly to the camera and written in clip space, so no matrix is needed.
 
-// Caustics: bake 1 tile (2.7 đơn vị sóng) bằng đúng mô hình tia khúc xạ, rồi runtime chỉ
-// sample 1 lớp UV trôi. Mirrored wrap nên mép tile không lộ mối nối.
+// Caustics: bake 1 tile (2.7 wave units) using the refracted-ray model, then sample
+// 1 drifting UV layer at runtime. Mirrored wrapping hides seams at tile edges.
 export function bakeCausticTile(renderer, size, phase) {
   const rt = new THREE.WebGLRenderTarget(size, size, {
     minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter,
@@ -22,7 +22,7 @@ export function bakeCausticTile(renderer, size, phase) {
     fragmentShader: [
       'uniform float uPhase;',
       'varying vec2 vUv;',
-      'float H(vec2 p, float t) {',                    // trường sóng gốc: 3 sin chồng, lệch tần số
+      'float H(vec2 p, float t) {',                    // original wave field: 3 overlapping sine waves at different frequencies
       '  p += vec2(sin(t * 0.10), cos(t * 0.13)) * 0.15;',
       '  return sin(p.x * 1.7 + t * 0.90) * 0.60',
       '       + sin(p.x * 2.3 - p.y * 1.9 + t * 0.62) * 0.25',
@@ -50,7 +50,7 @@ export function bakeCausticTile(renderer, size, phase) {
       '  vec3 B = hit(p + vec2(0.004, 0.0), t, L);',
       '  vec3 C = hit(p + vec2(0.0, 0.004), t, L);',
       '  float area = 0.5 * length(cross(B - A, C - A));',
-      '  float caust = clamp(3.2e-5 / (area + 6e-6), 0.0, 3.0) / 3.0;',  // lưu tuyến tính 0..1, runtime mới pow
+      '  float caust = clamp(3.2e-5 / (area + 6e-6), 0.0, 3.0) / 3.0;',  // store linearly in 0..1; apply pow at runtime
       '  gl_FragColor = vec4(vec3(caust), 1.0);',
       '}',
     ].join('\n'),
@@ -58,22 +58,22 @@ export function bakeCausticTile(renderer, size, phase) {
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), bakeMat);
   bakeScene.add(quad);
 
-  // Viewport của RenderTarget tính bằng DEVICE px. Đừng dùng renderer.setViewport(size, size): three nhân
-  // giá trị đó với pixelRatio, nên khi pixelRatio < 1 (màn > 1200p) bake chỉ phủ ~size*pr -> phần còn lại
-  // của tile là đen, mép đen đó hiện thành dải/vệt cứng trên nền giấy. Đặt thẳng rt.viewport.
+  // RenderTarget viewport dimensions are in DEVICE pixels. Do not use renderer.setViewport(size, size): three
+  // multiplies those values by pixelRatio, so when pixelRatio < 1 (screens > 1200p) the bake covers only ~size*pr;
+  // the rest of the tile is black, creating hard black bands or streaks on the paper background. Set rt.viewport directly.
   rt.viewport.set(0, 0, size, size);
   rt.scissor.set(0, 0, size, size);
   const prevTarget = renderer.getRenderTarget();
   renderer.setRenderTarget(rt);
   renderer.setScissorTest(false);
   renderer.render(bakeScene, bakeCam);
-  renderer.setRenderTarget(prevTarget);   // three tự trả viewport về kích thước canvas
+  renderer.setRenderTarget(prevTarget);   // three restores the viewport to the canvas size
 
   quad.geometry.dispose(); bakeMat.dispose();
   return rt;
 }
 
-// Dựng quad caustic: trả { caustics, cauU, cauRT }. cauU.uTime/uEnergy chia sẻ với uniforms hoa.
+// Create the caustic quad: return { caustics, cauU, cauRT }. cauU.uTime/uEnergy are shared with the flower uniforms.
 export function createCaustics({ renderer, scene, camera, U }) {
   const cauRT = bakeCausticTile(renderer, 1024, 8.5);
   const cauU = { uDay: { value: 0 }, uTime: U.uTime, uEnergy: U.uEnergy,
@@ -81,23 +81,23 @@ export function createCaustics({ renderer, scene, camera, U }) {
   const caustics = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
     uniforms: cauU, transparent: true, depthWrite: false, depthTest: false,
     vertexShader: 'void main(){ gl_Position = vec4(position.xy, 0.9999, 1.0); }',
-    // 1 lớp tile trôi chậm; mật độ sóng quy đổi như bản ray-marching cũ.
+    // 1 slowly drifting tile layer; wave density matches the old ray-marching version.
     fragmentShader: [
       'uniform sampler2D uTex;',
       'uniform float uTime, uDay, uEnergy;',
       'uniform vec2 uRes;',
       'void main(){',
       '  if (uDay < 0.01) { gl_FragColor = vec4(0.0); return; }',
-      '  vec2 s = gl_FragCoord.xy / uRes.y * (1.35 / 2.7);',  // toạ độ tile: mật độ sóng đều mọi tỉ lệ màn hình
+      '  vec2 s = gl_FragCoord.xy / uRes.y * (1.35 / 2.7);',  // tile coordinates: uniform wave density at every aspect ratio
       '  vec2 a = s + vec2(0.22, 0.22) + vec2(uTime * 0.018, uTime * 0.012);',
       '  float c = texture2D(uTex, a).r;',
       '  float raw = min(c * 3.0, 3.0);',
-      '  float caust = raw * sqrt(raw);',                          // raw^1.5, rẻ hơn pow
+      '  float caust = raw * sqrt(raw);',                          // raw^1.5, cheaper than pow
       '  gl_FragColor = vec4(vec3(0.0, 0.318, 1.0), caust * uDay * (0.10 + 0.10 * uEnergy));',
       '}',
     ].join('\n'),
   }));
-  caustics.frustumCulled = false; caustics.renderOrder = -1;      // vẽ TRƯỚC hoa: gợn ở dưới cánh, cánh đè lên
-  scene.add(camera); camera.add(caustics);                        // cần camera trong scene để child active
+  caustics.frustumCulled = false; caustics.renderOrder = -1;      // draw BEFORE the flower: ripples sit beneath the petals
+  scene.add(camera); camera.add(caustics);                        // camera must be in the scene for its child to be active
   return { caustics, cauU, cauRT };
 }

@@ -2,71 +2,71 @@
 // Flower — Main Script
 // ============================================================
 
-// ES modules thuần (không bundler — site deploy tĩnh nguyên thư mục). Vercel deploy cả thư mục src/.
+// Native ES modules (no bundler — the entire directory is deployed as a static site). Vercel deploys the entire src/ directory.
 import { PALETTES, THEMES } from './src/palette.js';
 import { createCaustics } from './src/caustics.js';
 import { createDust } from './src/dust.js';
 
 const N = 120, M = 28;
-// Nở TỪ TRONG RA: lớp trong (cánh ngắn, s=0.30) bung trước và mở xong sớm (delayEnd 0.70);
-// lớp ngoài (cánh dài, s=0.47) chỉ bắt đầu khi open > 0.45 rồi mở tới cuối -> hoa bung từ nhụy ra.
+// Blooms FROM THE INSIDE OUT: the inner layer (short petals, s=0.30) opens first and finishes early (delayEnd 0.70);
+// the outer layer (long petals, s=0.47) starts only when open > 0.45 and continues to the end, so the flower opens from its center.
 const LAYERS = [
-  { n: 9, s: 0.47, off: 0, delay: 0.45, delayEnd: 1.00 },   // lớp ngoài
-  { n: 9, s: 0.30, off: 20, delay: 0.00, delayEnd: 0.70 },  // lớp trong
+  { n: 9, s: 0.47, off: 0, delay: 0.45, delayEnd: 1.00 },   // outer layer
+  { n: 9, s: 0.30, off: 20, delay: 0.00, delayEnd: 0.70 },  // inner layer
 ];
-// Toạ độ y-hướng-lên, gốc (0,0) = nhụy. Rìa cánh là đường S (Bézier bậc 3).
+// Y-up coordinates, origin (0,0) = flower center. The petal edge is an S-curve (cubic Bézier).
 const Q = [[40, 370], [160, 510], [310, 270], [470, 430]];
 const AXIS_ANG = Math.atan2(400, 255);
-const TILT = { x: 0.55, y: 0.45, ease: 0.028 };  // nghiêng nhẹ hơn, lười hơn: cảm giác nặng, đắt tiền
-// Chìm trong nước: tóc/cánh trôi lơ lửng, neo ở nhụy, đầu cánh tự do và trễ nhịp so với gốc.
-// Năng lượng = độ lớn vận tốc cuộn đã làm mượt; hướng cuộn tạo dòng chảy kéo đầu cánh trôi ngược lại.
+const TILT_EASE = 0.028;
+// Underwater: hair/petals float, anchored at the center, with free tips lagging behind their bases.
+// Energy = smoothed scroll velocity magnitude; scroll direction creates a current pulling the tips in the opposite direction.
 const FLOW = {
-  restEnergy: 0.14,   // mức trôi chậm khi không cuộn
-  velFull: 550,      // px/s tương ứng năng lượng tối đa (hạ xuống: cuộn vừa là dòng đã căng)
-  attack: 10, decay: 1.4, kickDecay: 4.6,  // 1/s: dâng nhanh, tan chậm hơn -> dòng còn dư âm sau khi ngừng cuộn
-  speedRest: 0.4, speedActive: 2.0,      // tốc độ thời gian của trường dòng chảy
-  amp: 82,            // độ trôi tối đa của đầu cánh (đơn vị thế giới)
-  scale: 140,         // kích thước "xoáy" của trường dòng chảy
-  drag: 160,          // độ kéo của dòng cuộn lên đầu cánh (chính là "mức trôi" khi cuộn)
+  restEnergy: 0.14,   // slow drift level when not scrolling
+  velFull: 550,      // px/s at maximum energy (lower values make moderate scrolling produce a strong current)
+  attack: 10, decay: 1.4, kickDecay: 4.6,  // 1/s: rises quickly, fades more slowly, leaving a residual current after scrolling stops
+  speedRest: 0.4, speedActive: 2.0,      // flow field time speed
+  amp: 82,            // maximum petal tip drift (world units)
+  scale: 140,         // flow field "eddy" size
+  drag: 160,          // scroll current's pull on petal tips (the drift amount while scrolling)
   radius: 300,
 };
-// Hệ số nhân cho xung cuộn trước khi vào khâu làm mượt. >1 = cùng một cú cuộn cho dòng mạnh hơn
-// mà không phải sửa các hằng số ở trên; đặt 1 để quay lại đúng cảm giác cũ.
+// Multiplier for scroll impulses before smoothing. >1 produces a stronger current for the same scroll
+// without changing the constants above; set to 1 to restore the original feel.
 const SCROLL_GAIN = 1.35;
-// P(-1) ≡ P1: intro KHÔNG còn pose riêng. Hoa khởi động đúng bằng trạng thái P1
-// (camera fit, spin đã đủ 2 rad, open = 1) rồi để chính lò xo P_TWEEN + lag P_SPIN hạ về P0 —
-// cùng một code path với lúc cuộn ngược từ cuối trang lên đầu, nên hai đường đi không thể lệch nhau.
-// Lớp nền khi idle: sóng phấp phới chậm hơn trước. Khi cuộn, trọng số giảm dần để dòng nước chiếm ưu thế.
+// P(-1) ≡ P1: the intro no longer has a separate pose. The flower starts exactly in the P1 state
+// (camera fit, spin at 2 rad, open = 1), then the P_TWEEN spring + P_SPIN lag bring it down to P0 —
+// the same code path as scrolling back from the bottom to the top, so the two paths cannot diverge.
+// Idle background layer: waves flutter more slowly than before. Its weight fades while scrolling so the current dominates.
 const WIND = { amp: 46, period: 3.4, fadeOnScroll: 0.6 };
-// Quỹ đạo tự thân khi idle: hoa trôi rất chậm trên đường ellipse + "thở" scale — như vật thể lơ lửng.
+// Idle motion: the flower drifts slowly along an ellipse and "breathes" in scale, like a floating object.
 const ORBIT = { rx: 26, ry: 18, px: 110, py: 137, rz: 0.05, pz: 170, breathe: 0.012, pb: 23 };
-// ---------- Keyframe vị trí ----------
-// P0: vị trí bắt đầu (keyframe ghi từ debug_tilt) — hoa cận cảnh, camera thấp nhìn ngang
+// ---------- Position keyframes ----------
+// P0: starting position (keyframe recorded from debug_tilt) — flower close-up, camera low and level
 const P0 = {
   rx: 0.1157, ry: -0.1849, rz: 0.05, py: 16.9, scale: 1,
   cam: { x: 40, y: -515, z: 650, lookX: -190, lookY: 140, fov: 37 },
 };
-// P1: vị trí mặc định của trang (lưu lại từ state hiện tại trong code) — orbit tự do, camera fit
+// P1: default page position (saved from the current code state) — free orbit, camera fit
 const P1 = {
   rx: 0, ry: 0, rz: 0, py: 0, scale: 1,
-  cam: { x: 0, y: 0, z: null, lookX: 0, lookY: 0, fov: 35 },  // z:null = dùng camera.z fit mặc định
+  cam: { x: 0, y: 0, z: null, lookX: 0, lookY: 0, fov: 35 },  // z:null = use default fitted camera.z
 };
-// Responsive: bề ngang hoa (~534 world) và tỉ lệ lấp khung mong muốn.
-// Màn ngang giữ nguyên bản PC; màn dọc zoom ra + kéo hoa về giữa để hoa nằm trọn trong khung.
+// Responsive: flower width (~534 world units) and desired frame fill ratio.
+// Landscape keeps the desktop version; portrait zooms out and centers the flower so it fits in the frame.
 const FRAME = {
   flowerW: 534,
-  p0Fill: 0.85,          // P0 (màn đầu): hoa chiếm ~85% bề ngang
-  p1Fill: 0.65,          // P1 (các màn sau): hoa chiếm ~65% bề ngang
+  p0Fill: 0.85,          // P0 (first screen): flower fills ~85% of the width
+  p1Fill: 0.65,          // P1 (later screens): flower fills ~65% of the width
   p0Dist: Math.hypot(P0.cam.x, P0.cam.y, P0.cam.z),
 };
-// (Bảng màu P2_COL / PALETTES / THEMES đã tách sang src/palette.js)
-// Ánh sáng có hướng: ảnh B sáng dần về phía trên-phải (~43° theo hồi quy độ sáng), tối dần về dưới-trái.
-const LIGHT = { angle: 43, tone: 0.25, hi: 0.18, alpha: 0.2 };  // góc (độ); độ ngả tông đậm; độ sáng thêm; chênh độ đậm nét
-const SPRING = { k: 6, c: 2.2 };  // lò xo hơi dưới tắt dần cho dòng cuộn: có chút quá đà rồi lắng lại
-const P_TWEEN = { k: 3.0, c: 1.7 };  // "cảm giác nặng" cho tween P0->P1: nổi chậm (ω≈1.7rad/s), hơi quá đà ~12% rồi lắng, ζ≈0.49
-const P_SPIN = { rad: 2, lag: 2.0, axis: 'z' };  // P0->P1 xoay tổng ~2 rad trên mặt màn hình; lag hàm mũ KHÔNG quá đà: tiến rồi trôi dần như quán tính, không lùi lại
+// (The P2_COL / PALETTES / THEMES palettes were moved to src/palette.js)
+// Directional lighting: image B brightens toward the upper right (~43° by brightness regression) and darkens toward the lower left.
+const LIGHT = { angle: 43, tone: 0.25, hi: 0.18, alpha: 0.2 };  // angle (degrees); dark tone bias; added brightness; stroke intensity difference
+const SPRING = { k: 6, c: 2.2 };  // slightly underdamped spring for scroll flow: overshoots a little, then settles
+const P_TWEEN = { k: 3.0, c: 1.7 };  // "heavy feel" for P0->P1 tween: rises slowly (ω≈1.7rad/s), overshoots ~12%, then settles, ζ≈0.49
+const P_SPIN = { rad: 2, lag: 2.0, axis: 'z' };  // P0->P1 rotates ~2 rad in the screen plane; exponential lag does NOT overshoot: advances and drifts like inertia, without reversing
 
-// GLSL preprocessor directives (thay vì đặt trong shader file vì phụ thuộc vào constants JS)
+// GLSL preprocessor directives (rather than in shader files because they depend on JS constants)
 const GLSL_FLOW = `#define R0 ${FLOW.radius.toFixed(1)}\n#define FLOW_SCALE ${FLOW.scale.toFixed(1)}\n#define DRAG ${FLOW.drag.toFixed(1)}\n#define WIND_AMP ${WIND.amp.toFixed(1)}\n#define WIND_PERIOD ${WIND.period.toFixed(1)}\n`;
 
 // ---------- Load GLSL shaders from shaders.glsl ----------
@@ -74,7 +74,7 @@ async function loadShaders() {
   const resp = await fetch('shaders.glsl');
   if (!resp.ok) throw new Error(`Failed to load shaders.glsl: ${resp.status}`);
   const all = await resp.text();
-  // Tách file theo marker "// ---------- KEY ----------" (file gộp 4 shader)
+  // Split the file by "// ---------- KEY ----------" markers (the file combines 4 shaders)
   const result = {};
   const re = /^[ \t]*\/\/[ \t]*-{3,}[ \t]*([A-Z][A-Z0-9_]*)/gm;
   const marks = [];
@@ -82,7 +82,7 @@ async function loadShaders() {
   while ((m = re.exec(all)) !== null) marks.push({ key: m[1], start: all.indexOf('\n', m.index) + 1 });
   for (let i = 0; i < marks.length; i++) {
     const { key, start } = marks[i];
-    if (key in result) continue;          // bỏ khai báo trùng (FRAG dùng lại tên marker?)
+    if (key in result) continue;          // skip duplicate declarations (FRAG reuses marker names?)
     result[key] = all.slice(start, i + 1 < marks.length ? marks[i + 1].start : undefined).trim();
   }
   // Prepend preprocessor directives to VERT shader
@@ -90,20 +90,20 @@ async function loadShaders() {
   return result;
 }
 
-// ---------- Cubic Bézier evaluation: bez(a, b, c, d, t) -> số (một toạ độ) ----------
+// ---------- Cubic Bézier evaluation: bez(a, b, c, d, t) -> number (one coordinate) ----------
 function bez(p0, p1, p2, p3, t) {
   const mt = 1 - t;
   return mt * mt * mt * p0 + 3 * mt * mt * t * p1 + 3 * mt * t * t * p2 + t * t * t * p3;
 }
 
-// ---------- Smoothstep 0..1 (dịch chuyển mượt cho scroll-driven tween) ----------
+// ---------- Smoothstep 0..1 (smooth motion for scroll-driven tween) ----------
 function smoothstep(edge0, edge1, x) {
   const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
   return t * t * (3 - 2 * t);
 }
 
-// ---------- Bake helpers (một lần lúc load, thay vì tính lại mỗi frame) ----------
-// Glow: bake 4 mask (halo/mid/core/streak) vào RGBA. Màu vẫn lấy từ uniform nên đổi palette P1->P2 vẫn mượt.
+// ---------- Bake helpers (once at load time, instead of recalculating each frame) ----------
+// Glow: bake 4 masks (halo/mid/core/streak) into RGBA. Colors still come from uniforms, so P1->P2 palette changes remain smooth.
 function bakeGlowTexture(size) {
   const data = new Uint8Array(size * size * 4);
   const clamp01 = (v) => v < 0 ? 0 : v > 1 ? 1 : v;
@@ -121,7 +121,7 @@ function bakeGlowTexture(size) {
       const mid = Math.exp(-r * r * 40);
       const core = Math.exp(-r * r * 220);
       const streak = Math.pow(Math.max(0, Math.cos(9 * a)), 28) * Math.exp(-r * 7) * sstep(0, 0.08, r);
-      const edge = 1 - sstep(0.85, 1, r);      // viền mờ bake luôn vào mask -> runtime khỏi tính r
+      const edge = 1 - sstep(0.85, 1, r);      // bake the faded edge into the mask too, avoiding runtime r calculations
       const o = (y * size + x) * 4;
       data[o] = Math.round(clamp01(halo * edge) * 255);
       data[o + 1] = Math.round(clamp01(mid * edge) * 255);
@@ -135,11 +135,11 @@ function bakeGlowTexture(size) {
   tex.needsUpdate = true;
   return tex;
 }
-// (bakeDustSprite / bakeCausticTile đã tách sang src/dust.js và src/caustics.js)
+// (bakeDustSprite / bakeCausticTile were moved to src/dust.js and src/caustics.js)
 
 // ---------- Create geometries ----------
 function createGeometries(shaders) {
-  const pos = new Float32Array(N * M * 3); // z = vị trí nét trong cánh (0..1)
+  const pos = new Float32Array(N * M * 3); // z = stroke position within the petal (0..1)
   for (let i = 0; i < N; i++) {
     const t = i / (N - 1), s = 2 * t - 1;
     const A = [bez(Q[0][0], Q[1][0], Q[2][0], Q[3][0], t), bez(Q[0][1], Q[1][1], Q[2][1], Q[3][1], t)];
@@ -179,9 +179,9 @@ function createGeometries(shaders) {
   });
   const d1 = new Float32Array(inst.length * 4), d2 = new Float32Array(inst.length * 3);
   inst.forEach((p, k) => { d1.set([p.rot, p.s, p.mir, p.seed], k * 4); d2.set([p.bud, p.delay, p.delayEnd], k * 3); });
-  // Bake phần tĩnh của vertex shader ra attribute (một lần, dùng chung cho lines/rim/fill):
-  //   aPetal = (u dọc trục, u^1.25); aBake = (rho, rho^1.6, rho^1.4) tính từ dáng nghỉ.
-  // iRot = cos/sin xoay + sc^1.6/sc^1.4 theo instance — bake theo uOpen hiện tại, setOpen() sẽ rebuild.
+  // Bake the static vertex shader terms into attributes (once, shared by lines/rim/fill):
+  //   aPetal = (axial u, u^1.25); aBake = (rho, rho^1.6, rho^1.4) from the rest shape.
+  // iRot = rotation cos/sin + per-instance sc^1.6/sc^1.4 — baked for the current uOpen; setOpen() rebuilds it.
   const V = N * M;
   const aPetal = new Float32Array(V * 2), aBake = new Float32Array(V * 3);
   for (let k = 0; k < V; k++) {
@@ -210,23 +210,23 @@ function createGeometries(shaders) {
   const make = (idx) => {
     const g = new THREE.InstancedBufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    g.setAttribute('iData', new THREE.InstancedBufferAttribute(d1, 4));   // góc xoay, tỉ lệ, lật gương, hạt giống
-    g.setAttribute('iData2', new THREE.InstancedBufferAttribute(d2, 3));  // góc khi còn nụ, delay bắt đầu, delay kết thúc nở
-    g.setAttribute('aPetal', aPetalAttr);                                 // attribute tĩnh dùng chung buffer GPU
+    g.setAttribute('iData', new THREE.InstancedBufferAttribute(d1, 4));   // rotation angle, scale, mirror, seed
+    g.setAttribute('iData2', new THREE.InstancedBufferAttribute(d2, 3));  // bud angle, bloom start delay, bloom end delay
+    g.setAttribute('aPetal', aPetalAttr);                                 // static attribute sharing the GPU buffer
     g.setAttribute('aBake', aBakeAttr);
     g.setAttribute('iRot', iRotAttr);
     g.setIndex(idx);
     g.instanceCount = inst.length;
     return g;
   };
-  // Đường bao (convex hull) của cả bông hoa ở tư thế nghỉ, mở hoàn toàn.
-  // Dùng để neo khung hình P0 (bottom 5% / right -5%): chỉ cần điểm biên của mỗi cánh,
-  // không cần toàn bộ lưới N×M, nên hull chỉ vài chục điểm.
+  // Convex hull of the entire flower at rest, fully open.
+  // Used to anchor the P0 frame (bottom 5% / right -5%): only each petal's boundary points
+  // are needed, not the entire N×M grid, so the hull contains only a few dozen points.
   const hp = [];
   for (const p of inst) {
     const c = Math.cos(p.rot), s = Math.sin(p.rot);
     for (let i = 0; i < N; i++) for (let j = 0; j < M; j++) {
-      if (i !== 0 && i !== N - 1 && j !== 0 && j !== M - 1) continue;   // chỉ mép lưới
+      if (i !== 0 && i !== N - 1 && j !== 0 && j !== M - 1) continue;   // grid edges only
       const o = (i * M + j) * 3, x = pos[o] * p.mir, y = pos[o + 1];
       hp.push([(c * x - s * y) * p.s, (s * x + c * y) * p.s]);
     }
@@ -246,61 +246,63 @@ function createGeometries(shaders) {
 
 // ---------- Pointer tracking ----------
 function trackPointer(bounds, signal) {
-  const state = { x: 0, y: 0 };
-  const reset = () => { state.x = state.y = 0; };
+  const state = { x: 0, y: 0, lastMove: 0 };
+  const reset = () => { state.x = state.y = 0; state.lastMove = 0; };
   addEventListener('pointermove', (e) => {
+    if (e.pointerType !== 'mouse') return;
     const r = bounds.getBoundingClientRect();
     state.x = (e.clientX - r.left) / r.width - 0.5;
     state.y = (e.clientY - r.top) / r.height - 0.5;
+    state.lastMove = performance.now();
   }, { signal, passive: true });
   document.documentElement.addEventListener('pointerleave', reset, { signal });
-  addEventListener('pointerup', reset, { signal, passive: true });       // touch: nhả tay -> hoa trở về tư thế nghỉ
+  addEventListener('pointerup', reset, { signal, passive: true });       // touch: release returns the flower to its rest pose
   addEventListener('pointercancel', reset, { signal, passive: true });
   return state;
 }
 
 // ---------- Main scene init ----------
 async function initScene(shaders) {
-  const keepBuffer = /[?&]preserve=1/.test(location.search);   // chỉ bật khi cần chụp canvas bằng toDataURL
+  const keepBuffer = /[?&]preserve=1/.test(location.search);   // enable only when capturing the canvas with toDataURL
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: keepBuffer });
-  // mặc định tắt preserveDrawingBuffer để tránh copy backbuffer mỗi frame (tăng FPS);
-  // screenshot của trình duyệt/Playwright vẫn chụp được bình thường.
-  // Giới hạn pixel ratio theo ngân sách fill-rate: 2K@2x (5120×2880) tụt còn ~45–60 FPS,
-  // trong khi 2K@1.25x (3200×1800) vẫn 120 FPS và gần như không khác biệt với hoa mềm.
-  const PR_BUDGET = 5.8e6;                            // ~5.8 triệu điểm ảnh canvas để giữ 120 FPS
-  // Ngưỡng tính bằng PIXEL VẬT LÝ: Windows/macOS scale 200% trên màn 2560x1600 -> innerHeight chỉ 800 (CSS),
-  // nên phải nhân devicePixelRatio mới biết là màn lớn. Chỉ áp cho màn rộng thật (không bắt phone dpr 3).
-  const BIG_PHYS_H = 1200;                            // > 1200p vật lý (1440p/1600p/4K/ultrawide)
-  const PR_BUDGET_BIG = 3.2e6;                        // ~ -45% pixel so với ngân sách thường
+  // Disable preserveDrawingBuffer by default to avoid copying the backbuffer every frame (improves FPS);
+  // browser/Playwright screenshots still work normally.
+  // Limit pixel ratio by the fill-rate budget: 2K@2x (5120×2880) drops to ~45–60 FPS,
+  // while 2K@1.25x (3200×1800) still reaches 120 FPS with almost no visible difference for the soft flower.
+  const PR_BUDGET = 5.8e6;                            // ~5.8 million canvas pixels to maintain 120 FPS
+  // Threshold is in PHYSICAL PIXELS: Windows/macOS at 200% scaling on a 2560x1600 screen gives innerHeight of only 800 CSS pixels,
+  // so multiply by devicePixelRatio to detect a large display. Apply only to genuinely wide screens (not phones with dpr 3).
+  const BIG_PHYS_H = 1200;                            // > 1200 physical pixels high (1440p/1600p/4K/ultrawide)
+  const PR_BUDGET_BIG = 3.2e6;                        // ~45% fewer pixels than the normal budget
   const dprCap = (w, h) => {
     const dpr = devicePixelRatio || 1;
-    const big = h * dpr > BIG_PHYS_H && w >= 900;      // màn lớn, không phải điện thoại (kể cả xoay ngang)
+    const big = h * dpr > BIG_PHYS_H && w >= 900;      // large display, not a phone (even in landscape)
     const cap = Math.sqrt((big ? PR_BUDGET_BIG : PR_BUDGET) / Math.max(1, w * h));
     return big
-      ? Math.max(0.6, Math.min(dpr, cap))              // resolution scale của three: 0.6x .. dpr
-      : Math.max(1, Math.min(dpr, 2, cap));            // màn thường: như cũ
+      ? Math.max(0.6, Math.min(dpr, cap))              // three resolution scale: 0.6x .. dpr
+      : Math.max(1, Math.min(dpr, 2, cap));            // normal screens: unchanged
   };
   renderer.setPixelRatio(dprCap(innerWidth, innerHeight));
-  renderer.domElement.style.opacity = '0';   // chỉ hiện khi begin(): tránh nháy hoa ở P1 trước khi curtain mở
+  renderer.domElement.style.opacity = '0';   // show only at begin(): avoid flashing the flower at P1 before the curtain opens
   document.body.appendChild(renderer.domElement);
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(35, 1, 10, 4000);
-  camera.position.set(P0.cam.x, P0.cam.y, P0.cam.z); camera.fov = P0.cam.fov;  // boot thẳng vào P0
+  camera.position.set(P0.cam.x, P0.cam.y, P0.cam.z); camera.fov = P0.cam.fov;  // boot directly into P0
   const G = createGeometries();
   const PAL = PALETTES[new URLSearchParams(location.search).get('palette')] || PALETTES.cool;
   const bgGrad = `radial-gradient(ellipse at center, ${PAL.bg[0]} 0%, ${PAL.bg[1]} 100%)`;
-  // Longhand thay vì shorthand: giữ background-color đặc phía dưới, để rãnh scrollbar / vùng overscroll
-  // không lộ trắng. `--bg0` cũng là màu nền của thanh cuộn tuỳ biến trong styles.css.
+  // Use longhand instead of shorthand to retain the solid background-color underneath, so the scrollbar gutter
+  // and overscroll area do not show white. `--bg0` is also the custom scrollbar background in styles.css.
   document.documentElement.style.backgroundColor = PAL.bg[0];
   document.documentElement.style.backgroundImage = bgGrad;
   document.documentElement.style.backgroundAttachment = 'fixed';
   document.documentElement.style.setProperty('--bg0', PAL.bg[0]);
   const loaderEl = document.getElementById('loader');
-  if (loaderEl) loaderEl.style.background = bgGrad;   // curtain trùng nền trang, không lộ đường nối khi wipe
-  document.documentElement.style.setProperty('--ink', PAL.ink);   // chữ ngà theo bảng màu
+  if (loaderEl) loaderEl.style.background = bgGrad;   // curtain matches the page background, with no seam during the wipe
+  document.documentElement.style.setProperty('--ink', PAL.ink);   // ivory text from the palette
   const pno = document.getElementById('pno');
-  // #A chất thơ: tách tiêu đề theo ký tự + verse hiện khi section vào khung nhìn (IntersectionObserver, không pin)
+  // #A poetic touch: split headings into characters + reveal verses when sections enter the viewport (IntersectionObserver, no pinning)
   const secs = [...document.querySelectorAll('.sec')];
-  const SECN = Math.max(2, secs.length);   // số section -> nhịp màu và nhịp camera
+  const SECN = Math.max(2, secs.length);   // section count determines color and camera pacing
   secs.forEach(el => {
     const t = el.querySelector('.sectitle');
     if (t) t.innerHTML = [...t.textContent].map((c, i) =>
@@ -310,7 +312,7 @@ async function initScene(shaders) {
   const measureLayout = () => {
     scrollMax = Math.max(0, document.documentElement.scrollHeight - innerHeight);
     secBounds = secs.map((el) => [el.offsetTop, el.offsetTop + el.offsetHeight]);
-    // Thanh cuộn dựng tay: chiều cao thumb theo tỉ lệ khung nhìn / toàn trang (đơn vị svh)
+    // Custom scrollbar: thumb height follows the viewport / full page ratio (in svh)
     const sh = document.documentElement.scrollHeight || 1;
     document.documentElement.style.setProperty('--sbh', (100 * innerHeight / sh).toFixed(2) + 'svh');
   };
@@ -329,9 +331,9 @@ async function initScene(shaders) {
     uLightK: { value: new THREE.Vector3(LIGHT.tone, LIGHT.hi, LIGHT.alpha) },
     uC0: col(PAL.ramp[0]), uC1: col(PAL.ramp[1]), uC2: col(PAL.ramp[2]), uC3: col(PAL.ramp[3]), uC4: col(PAL.ramp[4]), uDeep: col(PAL.deep),
   };
-  G.rebuildOpen(1);                                   // hoa mở sẵn ngay frame đầu: P(-1) ≡ P1
-  // Chỉ bake lại iRot khi độ mở thật sự đổi (setOpen/debug): lúc chạy bình thường độ mở là hằng số
-  // nên không upload attribute mỗi frame (tránh CPU/GPU work vô ích, không gây stutter).
+  G.rebuildOpen(1);                                   // flower already open on the first frame: P(-1) ≡ P1
+  // Only rebake iRot when openness actually changes (setOpen/debug): during normal operation it is constant,
+  // so do not upload the attribute every frame (avoiding unnecessary CPU/GPU work and stutter).
   let bakedOpen = 1;
   const bakeOpen = (v, force = false) => {
     if (!force && Math.abs(v - bakedOpen) < 5e-4) return;
@@ -342,7 +344,7 @@ async function initScene(shaders) {
     vertexShader: shaders.VERT, fragmentShader: shaders.FRAG, transparent: true, depthWrite: false, depthTest: false,
   });
   const group = new THREE.Group(); scene.add(group);
-  const glowTex = bakeGlowTexture(256);              // mask vầng nhụy bake 1 lần (halo/mid/core/streak)
+  const glowTex = bakeGlowTexture(256);              // center glow masks baked once (halo/mid/core/streak)
   const glowU = { uEnergy: U.uEnergy, uPhase: U.uPhase, uGlowTex: { value: glowTex },
                   uHalo: col(PAL.glow.halo), uMid: col(PAL.glow.mid),
                   uCore: col(PAL.glow.core), uStreak: col(PAL.glow.streak) };
@@ -351,7 +353,7 @@ async function initScene(shaders) {
     vertexShader: shaders.GLOW_VERT, fragmentShader: shaders.GLOW_FRAG, transparent: true, depthWrite: false, depthTest: false }));
   glow.renderOrder = 0; group.add(glow);
   const { caustics, cauU, cauRT } = createCaustics({ renderer, scene, camera, U });
-  // Bảng màu 6 section parse sẵn sang THREE.Color (không cấp phát trong vòng lặp)
+  // Six section palettes pre-parsed into THREE.Color (no allocations in the loop)
   const TH = THEMES.map((t) => ({
     ramp: t.ramp.map((h) => new THREE.Color(h)),
     deep: new THREE.Color(t.deep),
@@ -361,19 +363,19 @@ async function initScene(shaders) {
     .forEach(([o, ro]) => { o.frustumCulled = false; o.renderOrder = ro; group.add(o); });
   const { dust, dustU, dustSprite, DUST } = createDust({ scene, U });
 
-  // ---- BỤI INTRO: một đợt nốt nước bay lên đúng lúc curtain mở (P(-1) -> P0) ----
-  // Dùng lại sprite đã bake. 140 nốt additive trải z -260..+60 nên có nốt đi TRƯỚC hoa, có nốt sau,
-  // tạo cảm giác chiều sâu khi camera tiến vào. Chạy một lần, tự tắt khi xong -> 0 chi phí sau intro.
+  // ---- INTRO DUST: a burst of water particles rises as the curtain opens (P(-1) -> P0) ----
+  // Reuse the baked sprite. 140 additive particles span z -260..+60, placing some in FRONT of the flower and some behind,
+  // creating depth as the camera moves in. Runs once and switches itself off when finished, costing nothing after the intro.
   const IDUST = { n: 220, spread: 1800, k: 3400, dur: 3.6, opacity: 0.7 };
   const iDustGeo = new THREE.BufferGeometry();
   {
     const ip = new Float32Array(IDUST.n * 3), isz = new Float32Array(IDUST.n), isd = new Float32Array(IDUST.n);
-    let sd = 777003;                                    // LCG cố định -> cùng một cơn bụi mỗi lần load
+    let sd = 777003;                                    // fixed LCG -> same dust burst on every load
     const rnd = () => (sd = (sd * 1103515245 + 12345) % 2147483648) / 2147483648;
     for (let i = 0; i < IDUST.n; i++) {
       ip[i * 3] = (rnd() - 0.5) * IDUST.spread;
-      ip[i * 3 + 1] = (rnd() - 0.5) * 260;              // quanh tâm: shader tự nâng lên
-      ip[i * 3 + 2] = -260 + rnd() * 320;               // trước/sau hoa
+      ip[i * 3 + 1] = (rnd() - 0.5) * 260;              // around the center: shader raises them
+      ip[i * 3 + 2] = -260 + rnd() * 320;               // in front of / behind the flower
       isz[i] = 1.2 + rnd() * 3.0;
       isd[i] = rnd();
     }
@@ -390,16 +392,16 @@ async function initScene(shaders) {
       'attribute float aSize, aSeed;',
       'varying float vA;',
       'void main(){',
-      '  float t = clamp((uT - aSeed * 0.28) / 0.72, 0.0, 1.0);',      // lệch nhịp: nốt sau lên muộn
-      '  float e = 1.0 - pow(1.0 - t, 2.2);',                          // ease-out: bốc nhanh rồi chậm
+      '  float t = clamp((uT - aSeed * 0.28) / 0.72, 0.0, 1.0);',      // stagger: later particles rise later
+      '  float e = 1.0 - pow(1.0 - t, 2.2);',                          // ease-out: rise quickly, then slow down
       '  vec3 p = position;',
-      '  p.y += mix(-560.0, 1500.0, e) * (0.75 + 0.5 * aSeed);',        // bay LÊN, tầm xa khác nhau
-      '  p.x += sin(aSeed * 31.4 + t * 3.6) * 90.0 * e;',               // lắc ngang tăng dần
+      '  p.y += mix(-560.0, 1500.0, e) * (0.75 + 0.5 * aSeed);',        // fly UP, varying the distance
+      '  p.x += sin(aSeed * 31.4 + t * 3.6) * 90.0 * e;',               // gradually increasing sideways sway
       '  p.z += cos(aSeed * 17.7 + t * 2.8) * 60.0 * e;',
       '  vec4 mv = modelViewMatrix * vec4(p, 1.0);',
       '  gl_PointSize = clamp(aSize * uPixel * uK / max(1.0, -mv.z), 2.0, 34.0);',
       '  gl_Position = projectionMatrix * mv;',
-      '  vA = smoothstep(0.0, 0.16, t) * (1.0 - smoothstep(0.62, 1.0, t));',  // hiện rồi tan
+      '  vA = smoothstep(0.0, 0.16, t) * (1.0 - smoothstep(0.62, 1.0, t));',  // appear, then fade
       '}',
     ].join('\n'),
     fragmentShader: [
@@ -412,24 +414,24 @@ async function initScene(shaders) {
     ].join('\n'),
   }));
   iDust.frustumCulled = false;
-  iDust.renderOrder = 0.5; iDust.visible = false; scene.add(iDust);   // giữa glow (0) và fill (1)
+  iDust.renderOrder = 0.5; iDust.visible = false; scene.add(iDust);   // between glow (0) and fill (1)
   let iDustT = 0;
 
   const frameZ = (aspect) => Math.max(760, FRAME.flowerW / FRAME.p1Fill / aspect)
-    / (2 * Math.tan(THREE.MathUtils.degToRad(17.5)));   // giữ chiều cao 760, nhưng đảm bảo đủ ngang cho hoa trên màn dọc
+    / (2 * Math.tan(THREE.MathUtils.degToRad(17.5)));   // keep height 760, but ensure enough width for the flower in portrait
 
-  // ---- Neo hoa ở section 01: mép dưới = bottom 5%, mép phải = right -5% (giống CSS) ----
-  // Bbox hoa tính ở tư thế nghỉ (chưa cộng gió/drift) nên độ trôi vẫn nhìn thấy; chỉ khung nền là cố định.
-  const P0_ANCHOR = { right: 1.1, bottom: -0.9 };    // NDC: 1.1 = 105% bề ngang, -0.9 = 95% chiều cao
+  // ---- Anchor the flower in section 01: bottom edge = bottom 5%, right edge = right -5% (like CSS) ----
+  // The flower bbox uses its rest pose (without wind/drift), so drift remains visible; only the base frame is fixed.
+  const P0_ANCHOR = { right: 1.1, bottom: -0.9 };    // NDC: 1.1 = 105% width, -0.9 = 95% height
   const p0Cam = new THREE.PerspectiveCamera(P0.cam.fov, 1, 10, 4000);
   const p0Rot = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(P0.rx, P0.ry, P0.rz, 'XYZ'));
   const p0V = new THREE.Vector3();
   const hullWorld = G.hull.map(([x, y]) => {
     const v = new THREE.Vector3(x, y, 0).applyMatrix4(p0Rot);
-    v.y += P0.py;                                    // dáng nghỉ: group nâng P0.py
+    v.y += P0.py;                                    // rest pose: group raised by P0.py
     return v;
   });
-  const p0Look = { x: 0, y: 0 };                     // lookAt đã giải cho P0 (thay P0.cam.lookX/lookY)
+  const p0Look = { x: 0, y: 0 };                     // solved lookAt for P0 (instead of P0.cam.lookX/lookY)
   const solveP0Look = (aspect) => {
     const p0k = Math.max(1, (FRAME.flowerW / FRAME.p0Fill)
       / (2 * Math.tan(THREE.MathUtils.degToRad(P0.cam.fov / 2)) * aspect) / FRAME.p0Dist);
@@ -438,8 +440,8 @@ async function initScene(shaders) {
     p0Cam.position.set(cx, cy, cz); p0Cam.updateProjectionMatrix();
     const dist = Math.hypot(cx, cy - P0.py, cz);
     const halfH = dist * Math.tan(THREE.MathUtils.degToRad(P0.cam.fov / 2)), halfW = halfH * aspect;
-    let lx = P0.cam.lookX * p0k, ly = P0.cam.lookY * p0k;   // xuất phát từ khung P0 cũ
-    for (let it = 0; it < 6; it++) {                        // 2 mép cần khớp -> lặp vài lần là hội tụ
+    let lx = P0.cam.lookX * p0k, ly = P0.cam.lookY * p0k;   // start from the old P0 frame
+    for (let it = 0; it < 6; it++) {                        // two edges to match; a few iterations converge
       p0Cam.lookAt(lx, ly, 0); p0Cam.updateMatrixWorld(true);
       let maxX = -Infinity, minY = Infinity;
       for (const v of hullWorld) {
@@ -449,45 +451,45 @@ async function initScene(shaders) {
       }
       const ex = P0_ANCHOR.right - maxX, ey = P0_ANCHOR.bottom - minY;
       if (Math.abs(ex) < 5e-4 && Math.abs(ey) < 5e-4) break;
-      lx -= ex * halfW; ly -= ey * halfH;                  // dịch lookAt ngược chiều với ảnh
+      lx -= ex * halfW; ly -= ey * halfH;                  // move lookAt opposite to the image
     }
     p0Look.x = lx; p0Look.y = ly;
   };
 
-  // "lean" = trình duyệt đang zoom lớn hoặc màn hẹp: glyph phải raster ở 10x device px, nên blur từng ký tự
-  // (7px CSS -> 70px device) và skew mỗi frame trên khối chữ lớn là thứ đốt raster nhiều nhất. Xem styles.css.
+  // "lean" = high browser zoom or a narrow screen: glyphs must rasterize at 10x device pixels, so per-character blur
+  // (7 CSS px -> 70 device px) and per-frame skew on large text blocks are the biggest raster costs. See styles.css.
   let lean = false;
-  const LEAN_FORCE = new URLSearchParams(location.search).get('lean');   // ?lean=1 | ?lean=0 để A/B trên máy thật
+  const LEAN_FORCE = new URLSearchParams(location.search).get('lean');   // ?lean=1 | ?lean=0 for A/B testing on real devices
   const setLean = () => {
     const next = LEAN_FORCE === '1' ? true : LEAN_FORCE === '0' ? false
       : (devicePixelRatio >= 3 || innerWidth < 560);
     if (next === lean) return;
     lean = next;
     document.documentElement.classList.toggle('lean', lean);
-    if (lean) { secs.forEach((el) => { el.style.transform = ''; }); }   // xoá skew còn sót
+    if (lean) { secs.forEach((el) => { el.style.transform = ''; }); }   // clear residual skew
   };
   const fit = () => {
     const w = innerWidth, h = innerHeight;
     setLean();
-    renderer.setPixelRatio(dprCap(w, h));             // giữ ngân sách fill-rate khi đổi kích thước / màn retina
+    renderer.setPixelRatio(dprCap(w, h));             // maintain the fill-rate budget on resize / retina displays
     renderer.setSize(w, h);
     camera.aspect = w / h; camera.position.z = frameZ(camera.aspect);
     camera.updateProjectionMatrix();
-    solveP0Look(camera.aspect);                       // neo lại hoa khi đổi tỉ lệ màn hình
-    const pr = renderer.getPixelRatio();              // gl_FragCoord tính theo pixel thiết bị, không phải CSS px
-    cauU.uRes.value.set(w * pr, h * pr);              // caustic giữ đúng mật độ sóng trên màn retina
-    dustU.uPixel.value = pr;                          // cỡ nốt bụi giữ đúng px vật lý trên màn retina
-    dustU.uSpreadX.value = Math.max(0.45, Math.min(1, (w / h) / 1.45));  // portrait: giữ mật độ bụi như desktop
-    measureLayout();                                  // cache scrollMax + secBounds khi resize -> tránh đọc layout mỗi frame
+    solveP0Look(camera.aspect);                       // re-anchor the flower when the aspect ratio changes
+    const pr = renderer.getPixelRatio();              // gl_FragCoord uses device pixels, not CSS pixels
+    cauU.uRes.value.set(w * pr, h * pr);              // maintain caustic wave density on retina displays
+    dustU.uPixel.value = pr;                          // maintain dust particle size in physical pixels on retina displays
+    dustU.uSpreadX.value = Math.max(0.45, Math.min(1, (w / h) / 1.45));  // portrait: maintain desktop dust density
+    measureLayout();                                  // cache scrollMax + secBounds on resize to avoid layout reads each frame
     onScroll();
   };
-  const ac = new AbortController(), { signal } = ac;       // gỡ mọi listener bằng một lệnh abort()
+  const ac = new AbortController(), { signal } = ac;       // remove all listeners with one abort() call
   addEventListener('resize', fit, { signal }); fit();
-  if (window.visualViewport) visualViewport.addEventListener('resize', fit, { signal });  // iOS: thanh địa chỉ co giãn
-  // CỐ Ý bỏ qua prefers-reduced-motion: đây là trang nghệ thuật, chuyển động chính là nội dung.
+  if (window.visualViewport) visualViewport.addEventListener('resize', fit, { signal });  // iOS: address bar expands and contracts
+  // DELIBERATELY ignore prefers-reduced-motion: this is an art site and motion is the content.
   const pointer = trackPointer(renderer.domElement, signal);
 
-  // Cuộn -> xung có dấu. ScrollTrigger chỉ báo vận tốc; làm mượt và lò xo nằm ở vòng lặp bên dưới.
+  // Scroll -> signed impulse. ScrollTrigger only reports velocity; smoothing and the spring are in the loop below.
   let kick = 0, trigger = null;
   if (window.gsap && window.ScrollTrigger) {
     gsap.registerPlugin(ScrollTrigger);
@@ -499,12 +501,12 @@ async function initScene(shaders) {
       },
     });
   } else console.warn('Thiếu GSAP/ScrollTrigger: hoa chỉ trôi chậm, không phản ứng với cuộn.');
-  // Lenis: cuộn mượt kiểu dây dưa — scrollY thật vẫn là nguồn sự thật nên lò xo camera/spin giữ nguyên,
-  // chỉ thêm lớp quán tính mềm phía trước. rAF của lenis chạy trong ticker của GSAP để cùng nhịp.
+  // Lenis: smooth, lingering scrolling — actual scrollY remains the source of truth, so camera/spin springs stay unchanged,
+  // with only a soft inertia layer added upfront. Lenis rAF runs in the GSAP ticker to stay in sync.
   let lenis = null;
   const ua = navigator.userAgent;
   const isSafari = /^((?!chrome|chromium|android|firefox|edge).)*safari/i.test(ua)
-    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);      // iPadOS giả desktop
+    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);      // iPadOS pretending to be desktop
   if (window.Lenis && !isSafari) {
     lenis = new Lenis({ duration: 1.25, wheelMultiplier: 0.9, touchMultiplier: 1.6, smoothWheel: true });
     if (window.ScrollTrigger) lenis.on('scroll', ScrollTrigger.update);
@@ -512,49 +514,54 @@ async function initScene(shaders) {
       gsap.ticker.add((time) => lenis.raf(time * 1000));
       gsap.ticker.lagSmoothing(0);
     }
-    if (document.documentElement.classList.contains('is-loading')) lenis.stop();  // loader còn -> chưa cuộn
+    if (document.documentElement.classList.contains('is-loading')) lenis.stop();  // loader still present -> no scrolling yet
   }
 
   const rest = FLOW.restEnergy;
   let energy = 0, phase = 0, drift = 0, driftVel = 0;
-  let scrollBlend = 1, scrollVel = 0;   // 0 = P0, 1 = P1. Load ra ở 1 -> lò xo tự hạ về P0 (đúng đường P1->P0)
-  let tiltX = 0, tiltY = 0;             // base nghiêng (chuột + offset P0) — trước khi cộng spin
-  let spinProg = 1;                     // tiến trình xoay riêng: lag mũ, không quá đà (quán tính không lùi)
-  let themeCur = 0;                     // tiến trình màu theo section (0..SECN-1), trễ bằng lag mũ
-  let skew = 0, lastY = scrollY, lastSkewT = '';  // A3: chữ nghiêng theo vận tốc cuộn, lắng mượt
-  let vinKey = '';                      // .vin theo tâm section: đổi chỉ khi trạng thái đổi (không churn style)
-  let dayBlend = 0, inkDark = false;    // độ lật nền sáng (lấy từ theme.paper), lag mũ; caustics = quad shader (cauU.uDay)
+  let scrollBlend = 1, scrollVel = 0;   // 0 = P0, 1 = P1. Start at P1 and spring back to P0.
+  let tiltX = 0, tiltY = 0;             // scroll-driven base rotation, before spin
+  let parallaxX = 0, parallaxY = 0, orbitTime = 0;
+  const cameraTarget = new THREE.Vector3();
+  const cameraOffset = new THREE.Vector3();
+  const orbitY = new THREE.Vector3(0, 1, 0);
+  const orbitX = new THREE.Vector3(1, 0, 0);
+  let spinProg = 1;                     // separate spin progress: exponential lag, no overshoot (inertia without reversing)
+  let themeCur = 0;                     // section color progress (0..SECN-1), delayed by exponential lag
+  let skew = 0, lastY = scrollY, lastSkewT = '';  // A3: text skews with scroll velocity and settles smoothly
+  let vinKey = '';                      // .vin based on section center: update only on state changes (no style churn)
+  let dayBlend = 0, inkDark = false;    // light background blend (from theme.paper), exponential lag; caustics = quad shader (cauU.uDay)
   const daylight = document.querySelector('.daylight');
   const toneA = document.querySelector('.tone.a'), toneB = document.querySelector('.tone.b');
   let toneIdx = -1, toneOA = -1, toneOB = -1;
   const clock = new THREE.Clock();
-  // ---- Hạ cánh P(-1) -> P0: bắt đầu đúng lúc curtain mở ----
-  // P(-1) ≡ P1, nên "intro" chỉ còn là: giữ nguyên trạng thái P1 tới lúc reveal, rồi thả lò xo
-  // P_TWEEN + lag P_SPIN hạ về P0 — y hệt lúc cuộn ngược từ cuối trang lên đầu.
+  // ---- Landing P(-1) -> P0: starts exactly when the curtain opens ----
+  // P(-1) ≡ P1, so the "intro" simply holds the P1 state until reveal, then releases the
+  // P_TWEEN spring + P_SPIN lag to return to P0 — just like scrolling back from the bottom to the top.
   let begun = false, arrived = false;
   const begin = () => {
     if (begun) return;
     begun = true;
-    scrollBlend = 1; scrollVel = 0; spinProg = 1;        // chốt đúng trạng thái P1 tại thời điểm reveal
+    scrollBlend = 1; scrollVel = 0; spinProg = 1;        // lock in the exact P1 state at reveal
     arrWall = performance.now();
-    arrRec = true; arrI = 0; arrCount = 0; arrMaxMs = 0; arrMaxAt = 0;   // đo frame time riêng của lúc hạ cánh
+    arrRec = true; arrI = 0; arrCount = 0; arrMaxMs = 0; arrMaxAt = 0;   // measure landing frame times separately
     document.documentElement.classList.remove('is-loading');
-    renderer.domElement.style.opacity = '1';            // canvas hiện dần cùng lúc curtain mở
+    renderer.domElement.style.opacity = '1';            // canvas fades in as the curtain opens
     lenis?.start();
-    requestAnimationFrame(() => trigger?.refresh?.());   // ScrollTrigger đo lại sau khi mở khoá cuộn
+    requestAnimationFrame(() => trigger?.refresh?.());   // ScrollTrigger remeasures after scrolling is unlocked
   };
   let firstFrameResolve, firstFrame = false;
   const ready = new Promise((res) => { firstFrameResolve = res; });
   let p0kCur = 1;
 
-  // ---- Debug stats (GIỮ LẠI): frame time + rect element, thay cho việc quay video ----
-  // Dùng: window.flower.stats()  |  mở ?stats=1 để xem HUD góc dưới-trái.
-  // stats(false) là bản nhẹ cho HUD: không đọc layout/rect -> chính HUD không tạo jank khi debug.
+  // ---- Debug stats (KEEP): frame time + element rects, instead of recording video ----
+  // Usage: window.flower.stats()  |  open ?stats=1 to view the HUD in the lower-left corner.
+  // stats(false) is the lightweight HUD version: no layout/rect reads, so the HUD itself does not cause debug jank.
   const FT_N = 240, ftBuf = new Float32Array(FT_N);
   let ftI = 0, ftCount = 0, ftLast = 0, hudLast = 0;
-  const ARR_N = 900, arrBuf = new Float32Array(ARR_N);   // frame time RIÊNG của đoạn hạ cánh P1->P0 (đo đúng lúc reveal)
+  const ARR_N = 900, arrBuf = new Float32Array(ARR_N);   // separate frame times for the P1->P0 landing (measured from reveal)
   let arrI = 0, arrCount = 0, arrRec = false;
-  let arrWall = 0, arrMaxMs = 0, arrMaxAt = 0;         // thời điểm frame tệ nhất lúc hạ cánh (ms kể từ reveal)
+  let arrWall = 0, arrMaxMs = 0, arrMaxAt = 0;         // timing of the worst landing frame (ms since reveal)
   const pctl = (arr, p) => arr.length ? arr[Math.max(0, Math.min(arr.length - 1, Math.round(p * (arr.length - 1))))] : 0;
   const summarize = (buf, count, cap) => {
     const n = Math.min(count, cap);
@@ -564,8 +571,8 @@ async function initScene(shaders) {
       n, fps: avg ? +(1000 / avg).toFixed(1) : 0,
       avg: +avg.toFixed(2), p50: +pctl(arr, 0.5).toFixed(2),
       p95: +pctl(arr, 0.95).toFixed(2), p99: +pctl(arr, 0.99).toFixed(2), max: +pctl(arr, 1).toFixed(2),
-      jank: n ? +(arr.filter((v) => v > 25).length / n).toFixed(3) : 0,      // >25ms: rớt >=3 nhịp 120Hz
-      drop: n ? +(arr.filter((v) => v > 16.7).length / n).toFixed(3) : 0,    // >16.7ms: rớt >=2 nhịp 120Hz
+      jank: n ? +(arr.filter((v) => v > 25).length / n).toFixed(3) : 0,      // >25ms: drops >=3 120Hz intervals
+      drop: n ? +(arr.filter((v) => v > 16.7).length / n).toFixed(3) : 0,    // >16.7ms: drops >=2 120Hz intervals
     };
   };
   const ftPush = (ms) => {
@@ -596,7 +603,7 @@ async function initScene(shaders) {
     return {
       frames: ft.n, fps: ft.fps, avg: ft.avg, p50: ft.p50, p95: ft.p95, p99: ft.p99, max: ft.max,
       jank: ft.jank, drop: ft.drop,
-      arrivalFt: { ...arrt, maxAt: arrMaxAt },            // maxAt: frame tệ nhất rơi vào lúc nào (ms từ reveal)
+      arrivalFt: { ...arrt, maxAt: arrMaxAt },            // maxAt: when the worst frame occurred (ms since reveal)
       arrival: { begun, arrived, spin: +spinProg.toFixed(3), open: +U.uOpen.value.toFixed(3) },
       scroll: { y: Math.round(scrollY), max: Math.round(scrollMax), blend: +scrollBlend.toFixed(3) },
       vp: { w: innerWidth, h: innerHeight, dpr: devicePixelRatio },
@@ -615,23 +622,23 @@ async function initScene(shaders) {
   })() : null;
   renderer.setAnimationLoop(() => {
     const nowMs = performance.now();
-    if (ftLast) ftPush(nowMs - ftLast);              // frame time thật (không bị clamp như dt mô phỏng)
+    if (ftLast) ftPush(nowMs - ftLast);              // actual frame time (not clamped like simulation dt)
     ftLast = nowMs;
     const dt = Math.min(clock.getDelta(), 0.05);
     const target = kick, mag = Math.abs(target); kick *= Math.exp(-dt * FLOW.kickDecay);
     energy += (mag - energy) * (1 - Math.exp(-dt * (mag > energy ? FLOW.attack : FLOW.decay)));
     driftVel += (SPRING.k * (target - drift) - SPRING.c * driftVel) * dt; drift += driftVel * dt;
-    phase += dt * (FLOW.speedRest + FLOW.speedActive * energy);  // cộng dồn thời gian để dòng chảy không giật khi đổi năng lượng
+    phase += dt * (FLOW.speedRest + FLOW.speedActive * energy);  // accumulate time so the flow does not jerk when energy changes
     U.uEnergy.value = rest + (1 - rest) * energy; U.uPhase.value = phase; U.uDrift.value = drift;
     U.uTime.value = clock.elapsedTime;
     U.uWind.value = 1 - WIND.fadeOnScroll * energy;
-    // Quỹ đạo tự thân: trôi ellipse rất chậm, nghiêng nhẹ, "thở" theo scale — vật thể lơ lửng, không bao giờ đứng yên.
-    // (chạy cả khi OS bật reduce-motion — bypass có chủ đích)
-    // Lerp P0 -> P1 theo scroll: đích = smoothstep trên scroll, nhưng s chạy qua lò xo
-    // (P_TWEEN) để có cảm giác nặng: khởi tốc chậm, hơi vượt quá đà rồi lắng dần.
-    const smax = scrollMax;                          // cache từ measureLayout(): không đọc scrollHeight mỗi frame (forced layout)
+    // Idle motion: very slow elliptical drift, slight tilt, scale "breathing" — a floating object that never stands still.
+    // (runs even when the OS enables reduced motion — intentionally bypassed)
+    // Lerp P0 -> P1 with scroll: target = smoothstep of scroll, but s passes through a spring
+    // (P_TWEEN) for a heavy feel: slow acceleration, slight overshoot, then settling.
+    const smax = scrollMax;                          // cached by measureLayout(): avoid reading scrollHeight each frame (forced layout)
     const f = smax > 0 ? Math.max(0, Math.min(1, scrollY / smax)) : 0;
-    // A3: chữ nghiêng theo dòng chảy — skewY phản ứng vận tốc cuộn thật (px/s), lắng mượt bằng lag mũ
+    // A3: text tilts with the flow — skewY responds to actual scroll velocity (px/s), settling smoothly with exponential lag
     if (dt > 0 && !lean) {
       const vel = (scrollY - lastY) / dt; lastY = scrollY;
       const tgt = Math.max(-4.5, Math.min(4.5, vel * 0.0028));
@@ -639,13 +646,13 @@ async function initScene(shaders) {
       const t = Math.abs(skew) < 0.02 ? '' : 'skewY(' + skew.toFixed(3) + 'deg)';
       if (t !== lastSkewT) { secs.forEach(el => el.style.transform = t); lastSkewT = t; }
     } else if (dt > 0) lastY = scrollY;
-    // Verse/tiêu đề hiện khi section trôi qua giữa khung nhìn (tâm viewport trong biên của section)
+    // Reveal verse/heading as the section passes the middle of the viewport (viewport center within section bounds)
     const vc = scrollY + innerHeight * 0.5;
     const key = secs.map((el, i) => (secBounds[i] && secBounds[i][0] <= vc && vc < secBounds[i][1]) ? '1' : '0').join('');
     if (key !== vinKey) { vinKey = key; secs.forEach((el, i) => el.classList.toggle('vin', key.charAt(i) === '1')); }
-    // ---- MÀU THEO SECTION ----
-    // Tiến trình liên tục 0..SECN-1 (section 1 -> section cuối), trễ nhẹ bằng lag mũ để đổi màu êm.
-    // Mỗi section một bảng màu: cánh + glow + deep (shader) và sắc nền (tone). Chữ KHÔNG đổi màu.
+    // ---- SECTION COLORS ----
+    // Continuous progress 0..SECN-1 (section 1 -> last section), slightly delayed by exponential lag for smooth color changes.
+    // Each section has a palette: petals + glow + deep (shader) and background hue (tone). Text does NOT change color.
     const kT = begun ? Math.max(0, Math.min(SECN - 1, f * (SECN - 1))) : 0;
     themeCur += (kT - themeCur) * (1 - Math.exp(-dt * 2.4));
     if (Math.abs(kT - themeCur) < 0.001) themeCur = kT;
@@ -657,7 +664,7 @@ async function initScene(shaders) {
     ['halo', 'mid', 'core', 'streak'].forEach((k, i) => {
       glowU['u' + k[0].toUpperCase() + k.slice(1)].value.copy(A.glow[i]).lerp(B.glow[i], thT);
     });
-    // Nền: 2 lớp tone cross-fade (chỉ ghi opacity -> compositor, không repaint); màu nền đổi 1 lần mỗi ranh giới
+    // Background: cross-fade 2 tone layers (only opacity writes -> compositor, no repaint); background color changes once per boundary
     if (toneA && toneB) {
       if (toneIdx !== thI) {
         toneIdx = thI;
@@ -669,76 +676,86 @@ async function initScene(shaders) {
       if (Math.abs(oa - toneOA) > 0.004) { toneOA = oa; toneA.style.opacity = oa.toFixed(3); }
       if (Math.abs(ob - toneOB) > 0.004) { toneOB = ob; toneB.style.opacity = ob.toFixed(3); }
     }
-    // Nền sáng (giấy) = theme.paper, giữ lag mũ như cũ cho caustics/dust
+    // Light background (paper) = theme.paper, retaining exponential lag for caustics/dust
     const paperT = THEMES[thI].paper + (THEMES[thI + 1].paper - THEMES[thI].paper) * thT;
     dayBlend += (paperT - dayBlend) * (1 - Math.exp(-dt * 2));
-    // Chốt đúng đích khi đã sát: nếu không, dayBlend tiệm cận dưới 1 và caustics/paper luôn thiếu ~4%
+    // Snap to the target when close: otherwise dayBlend approaches 1 from below and caustics/paper always fall ~4% short
     if (Math.abs(paperT - dayBlend) < 0.002) dayBlend = paperT;
-    // Chữ: nền đã sáng thì đổi sang mực tối cho đủ tương phản. Chỉ đổi MỘT LẦN ở ngưỡng,
-    // phần mượt do CSS transition (color .7s) lo — không nhảy màu đột ngột.
+    // Text: switch to dark ink when the background is light for sufficient contrast. Change only ONCE at the threshold;
+    // the CSS transition (color .7s) handles smoothing, avoiding an abrupt color change.
     const inkShould = dayBlend > 0.45;
     if (inkShould !== inkDark) {
       inkDark = inkShould;
       document.documentElement.style.setProperty('--ink', inkDark ? '#14151f' : PAL.ink);
     }
-    // Chỉ chạm style của .daylight khi thực sự cần: lúc dayBlend=0 thì display:none -> bớt 1 layer composite mỗi frame.
+    // Touch .daylight styles only when necessary: at dayBlend=0, display:none removes one composited layer per frame.
     if (daylight && (dayBlend > 0.001 || daylight.style.display !== 'none')) {
       const on = dayBlend > 0.001;
       daylight.style.display = on ? '' : 'none';
       if (on) daylight.style.opacity = (dayBlend * 0.97).toFixed(3);
     }
-    cauU.uDay.value = dayBlend;        // gợn nắng lặn theo cùng độ trắng — alpha 0 ngoài sec5 nên GPU gần như bỏ qua
-    caustics.visible = dayBlend > 0.01; // ngoài sec5: bỏ hẳn full-screen pass thay vì rasterize rồi discard
-    dustU.uDrift.value = scrollY * DUST.driftK;          // bụi trôi chậm hơn trang -> tầng xa
+    cauU.uDay.value = dayBlend;        // sunlit ripples follow the same whiteness — alpha 0 outside sec5, so the GPU mostly skips them
+    caustics.visible = dayBlend > 0.01; // outside sec5: skip the full-screen pass entirely instead of rasterizing and discarding
+    dustU.uDrift.value = scrollY * DUST.driftK;          // dust drifts more slowly than the page -> distant layer
     dustU.uOpacity.value = DUST.opacity * (1 - dayBlend);
-    dust.visible = dayBlend < 0.99;    // giấy trắng phủ hết -> thôi vẽ 80 nốt (0 work)
-    // Bụi intro: một đợt duy nhất kể từ lúc curtain mở; xong thì tắt hẳn object (0 draw, 0 fill)
+    dust.visible = dayBlend < 0.99;    // white paper covers everything -> stop drawing 80 particles (0 work)
+    // Intro dust: one burst from curtain opening; disable the object entirely when done (0 draw, 0 fill)
     if (begun && iDustT < 1) iDustT = Math.min(1, iDustT + dt / IDUST.dur);
     iDustU.uT.value = iDustT;
     iDustU.uOpacity.value = IDUST.opacity * (1 - smoothstep(0.86, 1, iDustT));
     iDust.visible = begun && iDustT < 0.999;
-    // Chưa mở rèm thì đích = 1 (giữ nguyên P1) -> load ra đúng trạng thái P1, sau reveal lò xo mới hạ về P0.
-    const sTarget = begun ? smoothstep(0, 1 / (SECN - 1), f) : 1;   // 0 = P0, 1 = P1 (hết section 2)
+    // Before the curtain opens, target = 1 (hold P1) -> load in the exact P1 state; only after reveal does the spring return to P0.
+    const sTarget = begun ? smoothstep(0, 1 / (SECN - 1), f) : 1;   // 0 = P0, 1 = P1 (end of section 2)
     scrollVel += (P_TWEEN.k * (sTarget - scrollBlend) - P_TWEEN.c * scrollVel) * dt;
     scrollBlend += scrollVel * dt;
-    // lắng hẳn khi gần đích để không nhún nhảy vô hạn quanh 0/1
+    // settle completely near the target to avoid bouncing indefinitely around 0/1
     if (Math.abs(sTarget - scrollBlend) < 0.0008 && Math.abs(scrollVel) < 0.002) { scrollBlend = sTarget; scrollVel = 0; }
-    if (begun && !arrived && sTarget === 0 && scrollBlend === 0 && scrollVel === 0) { arrived = true; arrRec = false; }  // hạ cánh xong: ngừng đo
+    if (begun && !arrived && sTarget === 0 && scrollBlend === 0 && scrollVel === 0) { arrived = true; arrRec = false; }  // landing complete: stop measuring
     const s = 1 - scrollBlend;
-    // P0 responsive: màn hẹp zoom ra theo bề ngang hoa (dùng chung cho cả hạ cánh lẫn camera)
+    // Responsive P0: zoom out on narrow screens based on flower width (shared by landing and camera)
     p0kCur = Math.max(1, (FRAME.flowerW / FRAME.p0Fill)
       / (2 * Math.tan(THREE.MathUtils.degToRad(P0.cam.fov / 2)) * camera.aspect) / FRAME.p0Dist);
     {
-      const t = clock.elapsedTime, TAU = Math.PI * 2;
+      // Freeze idle orbit while the mouse is moving; petal shader time continues uninterrupted.
+      if (!pointer.lastMove || nowMs - pointer.lastMove > 800) orbitTime += dt;
+      const ease = 1 - Math.exp(-dt * 4);
+      parallaxX += (pointer.x * 0.6 - parallaxX) * ease;
+      parallaxY += (pointer.y * 0.4 - parallaxY) * ease;
+      const t = orbitTime, TAU = Math.PI * 2;
       group.position.x = Math.sin(t * TAU / ORBIT.px) * ORBIT.rx;
       group.position.y = Math.cos(t * TAU / ORBIT.py) * ORBIT.ry + (P0.py - P1.py) * s;
       group.rotation.z = Math.sin(t * TAU / ORBIT.pz) * ORBIT.rz + (P0.rz - P1.rz) * s
                        + (P_SPIN.axis === 'z' ? P_SPIN.rad * spinProg : 0);
       group.scale.setScalar((1 + ORBIT.breathe * Math.sin(t * TAU / ORBIT.pb)) * (1 + (P0.scale - P1.scale) * s));
     }
-    // nghiêng chuột: cộng offset của P0 vào đích lerp, offset tàn dần khi cuộn về P1
-    tiltY += (pointer.x * TILT.y + (P0.ry - P1.ry) * s - tiltY) * TILT.ease;
-    tiltX += (pointer.y * TILT.x + (P0.rx - P1.rx) * s - tiltX) * TILT.ease;
-    // Xoay theo tiến trình RIÊNG (lag mũ 1 bậc, k = P_SPIN.lag): không quá đà, không lùi —
-    // đích đến chậm dần dần như quán tính ma sát. Cuộn ngược vẫn xoay ngược về P0 cho đối xứng.
+    // Keep the scroll transition; do not tilt the flower with the mouse.
+    tiltY += ((P0.ry - P1.ry) * s - tiltY) * TILT_EASE;
+    tiltX += ((P0.rx - P1.rx) * s - tiltX) * TILT_EASE;
+    // Spin follows its own exponentially lagged progress without overshooting.
+    // Reverse scrolling rotates back toward P0.
     spinProg += (sTarget - spinProg) * (1 - Math.exp(-dt * P_SPIN.lag));
     if (P_SPIN.axis === 'y') { group.rotation.y = tiltY + P_SPIN.rad * spinProg; group.rotation.x = tiltX; }
     else if (P_SPIN.axis === 'x') { group.rotation.x = tiltX + P_SPIN.rad * spinProg; group.rotation.y = tiltY; }
     else { group.rotation.x = tiltX; group.rotation.y = tiltY; }
-    // camera: P0 (cận cảnh, neo góc dưới-phải) -> P1 (mặc định fit)
+    // Camera: P0 (close-up, anchored bottom-right) -> P1 (default fit).
     const camDefZ = frameZ(camera.aspect);
-    // p0kCur: màn hẹp zoom ra theo bề ngang hoa
+    // p0kCur zooms out on narrow screens to fit the flower's width.
     camera.position.x = THREE.MathUtils.lerp(P0.cam.x * p0kCur, P1.cam.x, 1 - s);
     camera.position.y = THREE.MathUtils.lerp(P0.cam.y * p0kCur, P1.cam.y, 1 - s);
     camera.position.z = THREE.MathUtils.lerp(P0.cam.z * p0kCur, P1.cam.z ?? camDefZ, 1 - s);
     const fovNow = THREE.MathUtils.lerp(P0.cam.fov, P1.cam.fov, 1 - s);
-    if (fovNow !== camera.fov) { camera.fov = fovNow; camera.updateProjectionMatrix(); }   // tránh cập nhật matrix mỗi frame khi fov không đổi
-    camera.lookAt(THREE.MathUtils.lerp(p0Look.x, P1.cam.lookX, 1 - s), THREE.MathUtils.lerp(p0Look.y, P1.cam.lookY, 1 - s), 0);
+    if (fovNow !== camera.fov) { camera.fov = fovNow; camera.updateProjectionMatrix(); }   // Update the projection only when the field of view changes.
+    cameraTarget.set(THREE.MathUtils.lerp(p0Look.x, P1.cam.lookX, 1 - s), THREE.MathUtils.lerp(p0Look.y, P1.cam.lookY, 1 - s), 0);
+    cameraOffset.copy(camera.position).sub(cameraTarget)
+      .applyAxisAngle(orbitY, parallaxX)
+      .applyAxisAngle(orbitX, parallaxY);
+    camera.position.copy(cameraTarget).add(cameraOffset);
+    camera.lookAt(cameraTarget);
     renderer.render(scene, camera);
-    if (!firstFrame) { firstFrame = true; firstFrameResolve(); }   // frame đầu đã vẽ -> loader được phép đóng
+    if (!firstFrame) { firstFrame = true; firstFrameResolve(); }   // first frame drawn -> loader may close
     if (hud && nowMs - hudLast > 400) {
       hudLast = nowMs;
-      const s = stats(false);                          // bản nhẹ: không đọc layout -> HUD không tự gây jank
+      const s = stats(false);                          // lightweight version: no layout reads -> HUD does not cause jank
       hud.textContent = `fps ${s.fps}  ft ${s.avg}  p95 ${s.p95}  p99 ${s.p99}  max ${s.max}  jank ${(s.jank * 100).toFixed(0)}%\n`
         + `arrival ft p95 ${s.arrivalFt.p95}  max ${s.arrivalFt.max}@${(s.arrivalFt.maxAt / 1000).toFixed(1)}s  n ${s.arrivalFt.n}\n`
         + `arrival begun ${s.arrival.begun ? 'y' : 'n'} settled ${s.arrival.arrived ? 'y' : 'n'} spin ${s.arrival.spin} open ${s.arrival.open}\n`
@@ -748,14 +765,14 @@ async function initScene(shaders) {
   const dispose = () => {
     ac.abort(); trigger?.kill(); renderer.setAnimationLoop(null);
     group.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); });
-    dust.geometry.dispose(); dust.material.dispose();     // bụi nằm ngoài group — dọn riêng
-    iDust.geometry.dispose(); iDust.material.dispose();   // bụi intro cũng vậy
+    dust.geometry.dispose(); dust.material.dispose();     // dust is outside the group — dispose separately
+    iDust.geometry.dispose(); iDust.material.dispose();   // same for intro dust
     glowTex.dispose(); dustSprite.dispose(); cauRT.dispose();   // texture/RT bake
     renderer.dispose(); renderer.domElement.remove();
   };
   window.flower = { U, glowU, dustU, cauU, iDustU, renderer, cauRT, glowTex, dustSprite, camera, group, p0Look,
     setOpen: (v) => bakeOpen(v, true), dispose,
-    // Debug palette: áp MỘT bảng màu cho tất cả theme (so màu hoa trên cùng bố cục).
+    // Debug palette: apply ONE palette to all themes (compare flower colors in the same layout).
     // flower.setPalette({ ramp:[5], deep, glow:{halo,mid,core,streak}, tone, toneA, paper })
     setPalette: (p) => {
       if (!p || !Array.isArray(p.ramp) || p.ramp.length !== 5) return false;
@@ -771,12 +788,12 @@ async function initScene(shaders) {
         TH[i].deep = new THREE.Color(t.deep);
         TH[i].glow = ['halo', 'mid', 'core', 'streak'].map((k) => new THREE.Color(t.glow[k]));
       }
-      toneIdx = -1;                       // buộc vẽ lại lớp nền
+      toneIdx = -1;                       // force background layer redraw
       return true;
     },
-    // Đo NDC mép hoa (dùng hull dáng nghỉ) — kiểm tra neo bottom 5% / right -5%
+    // Measure flower edge NDC (using the rest-pose hull) — check bottom 5% / right -5% anchoring
     ndcBounds,
-    // Debug (giữ lại): frame time + vị trí element + trạng thái hạ cánh/scroll
+    // Debug (keep): frame time + element positions + landing/scroll state
     stats,
     getState: () => ({ s: +scrollBlend.toFixed(3), theme: +themeCur.toFixed(2), cam: camera.position.toArray().map(v => +v.toFixed(1)), fov: camera.fov, rot: [group.rotation.x, group.rotation.y, group.rotation.z].map(v => +v.toFixed(3)), spin: +spinProg.toFixed(3), open: +U.uOpen.value.toFixed(3), begun, arrived }) };
   return { ready, begin, measure: measureLayout };
@@ -785,38 +802,38 @@ async function initScene(shaders) {
 // ---------- Boot ----------
 (async function boot() {
   const prog = (v) => window.__load && window.__load(v);
-  const MIN_SHOW = 900, FILL = 420;                  // hiện tối thiểu 0.9s; 0.42s cuối để thanh chạy hết
+  const MIN_SHOW = 900, FILL = 420;                  // show for at least 0.9s; last 0.42s lets the bar finish
   const t0 = window.__loadT0 || performance.now();
   const withTimeout = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(r, ms))]);
-  // Chờ tài nguyên thật sự xong (load: libs/CSS + fonts: woff2), không chỉ frame đầu của hoa.
-  // => loader không còn tắt sớm khi mạng còn đang tải nốt.
+  // Wait for resources to actually finish (load: libs/CSS + fonts: woff2), not just the flower's first frame.
+  // This prevents the loader from closing early while the network is still loading resources.
   const loadDone = document.readyState === 'complete' ? Promise.resolve()
     : new Promise((r) => addEventListener('load', r, { once: true }));
   let app = null;
   try {
-    prog(52);                                        // 4 script CDN đã chạy xong, main.js bắt đầu
+    prog(52);                                        // 4 CDN scripts have executed, main.js starts
     const shaders = await loadShaders();
-    prog(72);                                        // shaders.glsl xong
+    prog(72);                                        // shaders.glsl loaded
     app = await initScene(shaders);
-    prog(90);                                        // cảnh đã dựng: bake xong, texture sẵn sàng
+    prog(90);                                        // scene built: baking complete, textures ready
     await Promise.all([
-      withTimeout(app.ready, 4000),                  // frame đầu đã vẽ
-      withTimeout(loadDone, 30000),                  // toàn bộ tài nguyên (libs, CSS)
+      withTimeout(app.ready, 4000),                  // first frame drawn
+      withTimeout(loadDone, 30000),                  // all resources (libs, CSS)
     ]);
-    // CSS (kèm @font-face) chỉ đăng ký font SAU khi load -> chờ woff2 thật sự ở đây.
+    // CSS (including @font-face) only registers fonts AFTER load -> wait for the actual woff2 files here.
     await withTimeout((document.fonts && document.fonts.ready) ? document.fonts.ready : Promise.resolve(), 15000);
-    app?.measure?.();                                  // đo lại section sau khi font đổi (trước khi kéo rèm)
+    app?.measure?.();                                  // remeasure sections after fonts change (before opening the curtain)
   } catch (err) {
-    console.error('Không khả thi:', err);            // vẫn phải mở loader, không treo trang
+    console.error('Không khả thi:', err);            // still open the loader to avoid leaving the page stuck
   }
   prog(100);
-  // Loader đã tự mở trước khi app sẵn sàng: thả lò xo P1->P0 ngay khi frame đầu vẽ xong (canvas còn ẩn -> không nháy)
+  // Loader opened itself before the app was ready: release the P1->P0 spring as soon as the first frame is drawn (canvas still hidden -> no flash)
   if (window.__revealMode === 'fallback') { if (app) app.begin(); return; }
-  // Thanh chỉ chạy 100 ở đoạn cuối: tránh cảnh đứng ở 99% suốt thời gian chờ min-display.
+  // The bar reaches 100 only at the end, avoiding a stall at 99% throughout the minimum display wait.
   const elapsed = performance.now() - t0;
   await new Promise((r) => setTimeout(r, Math.max(0, MIN_SHOW - FILL - elapsed)));
   prog(100);
   await new Promise((r) => setTimeout(r, FILL));
   if (window.__revealLoader) window.__revealLoader(app && app.begin);
-  else if (app) app.begin();                         // phòng khi HTML cũ không có loader
+  else if (app) app.begin();                         // in case old HTML has no loader
 })();

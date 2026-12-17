@@ -29,7 +29,7 @@
     return m * m * m * p0 + 3 * m * m * t * p1 + 3 * m * t * t * p2 + t * t * t * p3;
   };
 
-  // ---- shaders: dùng đúng file của trang chính ----
+  // ---- shaders: use the same file as the main page ----
   const all = await (await fetch('/shaders.glsl')).text();
   const re = /^[ \t]*\/\/[ \t]*-{3,}[ \t]*([A-Z][A-Z0-9_]*)/gm;
   const marks = []; let m;
@@ -49,10 +49,10 @@
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(35, 1, 1, 8000);
   const group = new THREE.Group();
-  group.rotation.z = Math.PI / 2 - AXIS_ANG;       // trục cánh hướng thẳng lên
+  group.rotation.z = Math.PI / 2 - AXIS_ANG;       // petal axis points straight up
   scene.add(group);
 
-  // ---- dựng đúng một cánh (cùng dáng với main.js) ----
+  // ---- build exactly one petal (same shape as main.js) ----
   const V = N * M;
   const pos = new Float32Array(V * 3);
   let lmax = 0;
@@ -109,7 +109,7 @@
     uC3: { value: col(ramp[3]) }, uC4: { value: col(ramp[4]) }, uDeep: { value: col('#5a35c8') },
   };
 
-  // ---- một instance: cánh mở hoàn toàn, hướng 0 ----
+  // ---- one instance: fully open petal, direction 0 ----
   const iData = new THREE.InstancedBufferAttribute(new Float32Array([0, 1, 1, 0.37]), 4);
   const iData2 = new THREE.InstancedBufferAttribute(new Float32Array([Math.PI / 2, 0, 1]), 3);
   const iRot = new THREE.InstancedBufferAttribute(new Float32Array([1, 0, 1, 1]), 4);
@@ -152,7 +152,7 @@
   fit();
   addEventListener('resize', fit);
 
-  // ---- wind nhẹ, chỉ một cánh ----
+  // ---- gentle wind, single petal ----
   const clock = new THREE.Clock();
   let phase = 0;
   renderer.setAnimationLoop(() => {

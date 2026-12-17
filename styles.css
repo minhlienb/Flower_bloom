@@ -1,17 +1,17 @@
 :root{ --ink:#eae5f3; --hair:rgba(234,229,243,.16);
-  /* Font hệ thống đã tuyển cho loader: cold cache vẫn ra serif cổ điển thay vì Times mặc định.
-     Iowan (macOS) · Palatino Linotype (Windows) · Palatino/P052 (Linux) · Georgia (fallback rộng) */
+  /* Selected system fonts for the loader: a cold cache still gets a classic serif instead of default Times.
+     Iowan (macOS) · Palatino Linotype (Windows) · Palatino/P052 (Linux) · Georgia (broad fallback) */
   --sys-serif:'Iowan Old Style','Palatino Linotype',Palatino,'Book Antiqua',Baskerville,'Hoefler Text',Georgia,'Times New Roman',serif;
   --sys-sans:system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif; }
 *{box-sizing:border-box}
 html,body{margin:0;background:#0d0d15}
-html{scrollbar-gutter:stable;-webkit-text-size-adjust:100%;text-size-adjust:100%}   /* giữ chỗ scrollbar từ đầu: reveal không reflow toàn trang (nguồn stutter trên màn 2x) */
+html{scrollbar-gutter:stable;-webkit-text-size-adjust:100%;text-size-adjust:100%}   /* reserve scrollbar space from the start: reveal does not reflow the entire page (a source of stutter on 2x displays) */
 body{color:var(--ink);font-family:Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased;
   -webkit-tap-highlight-color:transparent}
 ::selection{background:rgba(122,90,248,.35)}
 
-/* ---------- Loading (agency-style): chữ + hairline + %, curtain trượt lên ---------- */
-html.is-loading{overflow:hidden}   /* chỉ khoá cuộn, không đổi scrollHeight -> ScrollTrigger đo đúng */
+/* ---------- Loading (agency-style): text + hairline + %, curtain slides up ---------- */
+html.is-loading{overflow:hidden}   /* only lock scrolling, without changing scrollHeight, so ScrollTrigger measures correctly */
 .loader{position:fixed;inset:0;z-index:9;display:grid;place-items:center;background:#0d0d15;
   transition:transform .8s cubic-bezier(.76,0,.24,1);will-change:transform}
 .loader.is-done{transform:translateY(-100%)}
@@ -34,9 +34,9 @@ html.is-loading{overflow:hidden}   /* chỉ khoá cuộn, không đổi scrollHe
   color:var(--ink)}
 .loader-sym{font-style:normal;font-size:.62em;margin-left:.06em;letter-spacing:.02em;opacity:.8}
 .loader-no{margin-left:auto;font:300 9px/1 Inter,var(--sys-sans);letter-spacing:.3em;text-transform:uppercase}
-canvas{position:fixed;inset:0;display:block;z-index:1;opacity:1;transition:opacity .5s ease}   /* canvas TRÊN .daylight — nền trắng ở dưới, hoa không bị che */
-/* Sections: cuộn bình thường (không pin) — canvas fixed phía sau, chữ trôi qua */
-/* Đổi màu chữ khi nền lật sáng: transition để không nhảy màu đột ngột (JS chỉ set --ink một lần) */
+canvas{position:fixed;inset:0;display:block;z-index:1;opacity:1;transition:opacity .5s ease}   /* canvas ABOVE .daylight — white background underneath, flower remains visible */
+/* Sections: normal scrolling (no pinning) — fixed canvas behind, text moves past */
+/* Change text color as the background turns light: transition avoids an abrupt jump (JS sets --ink only once) */
 .secno,.sectitle,.verse,.verse cite{transition:color .7s cubic-bezier(.4,0,.2,1)}
 .sec{min-height:100vh;min-height:100svh;position:relative;z-index:4;display:grid;align-content:center;
   padding:0 max(56px,8vw) 0;gap:10px}
@@ -50,47 +50,48 @@ canvas{position:fixed;inset:0;display:block;z-index:1;opacity:1;transition:opaci
   font-size:clamp(44px,7vw,96px);line-height:1;letter-spacing:-.01em;color:var(--ink)}
 .sectext{margin:0 0 0 2px;max-width:42ch;font:300 14px/1.7 Inter,system-ui,sans-serif;
   color:color-mix(in srgb,var(--ink) 66%,transparent)}
-/* Verse: câu thơ thật mỗi section — chữ Cormorant nghiêng, mờ dần trôi lên khi section vào/ra khung nhìn */
+/* Verse: an actual verse in each section — italic Cormorant text fades and drifts upward as the section enters/leaves the viewport */
 .verse{margin:14px 0 0 2px;max-width:38ch;color:var(--ink);text-shadow:0 1px 24px rgba(0,0,0,.55),0 1px 2px rgba(0,0,0,.35);
   font-family:'Cormorant Garamond',Georgia,serif;font-style:italic;font-weight:400;
   font-size:clamp(22px,2.6vw,34px);line-height:1.62;letter-spacing:.01em}
 .verse cite{display:block;margin-top:16px;font:italic 400 clamp(16px,1.3vw,19px)/1.4 'Cormorant Garamond',Georgia,serif;
   letter-spacing:.02em;text-transform:none;color:color-mix(in srgb,var(--ink) 70%,transparent)}
+.verse cite a{color:inherit;text-underline-offset:.2em}
 .verse{opacity:0;transform:translateY(22px);
   transition:opacity 1.5s ease .25s,transform 1.5s cubic-bezier(.16,.8,.24,1) .25s,color .7s cubic-bezier(.4,0,.2,1)}
 .sec.vin .verse{opacity:1;transform:none}
-/* Chữ "mọc" theo ký tự: nhoè -> rõ, trôi nhẹ như bọt nước (stagger delay đặt inline trong main.js) */
+/* Text "grows" character by character: blurred -> sharp, drifting gently like bubbles (stagger delay set inline in main.js) */
 .sectitle .ch{display:inline-block;opacity:0;transform:translateY(.3em) rotate(4deg);filter:blur(7px);
   transition:opacity 1.1s ease,transform 1.1s cubic-bezier(.22,.9,.26,1),filter 1.1s ease,color .7s cubic-bezier(.4,0,.2,1);will-change:filter,transform}
 .sec.vin .sectitle .ch{opacity:1;transform:none;filter:blur(0)}
 
-/* ---------- html.lean: zoom trình duyệt lớn (dpr>=3) hoặc màn hẹp ----------
-   Khi zoom 500%, 1 glyph tiêu đề = ~440 device px nên `filter: blur(7px)` thành ~70px blur phải raster lại
-   cho từng ký tự mỗi lần section đổi trạng thái; `text-shadow 24px` cũng nhân 10. Ở chế độ này bỏ blur/shadow,
-   giữ nguyên hiệu ứng opacity + translate (rẻ, compositor lo) để scroll và transition không tụt fps. */
+/* ---------- html.lean: high browser zoom (dpr>=3) or narrow screen ----------
+   At 500% zoom, one title glyph is ~440 device px, so `filter: blur(7px)` becomes ~70px of blur that must be rasterized again
+   for each character whenever a section changes state; `text-shadow 24px` also grows tenfold. In this mode, remove blur/shadow,
+   keeping opacity + translate effects (cheap, handled by the compositor) to avoid fps drops during scrolling and transitions. */
 html.lean .sectitle .ch{filter:none;will-change:auto}
 html.lean .sec.vin .sectitle .ch{filter:none}
 html.lean .verse{text-shadow:0 1px 2px rgba(0,0,0,.45)}
-/* Lật trắng (section 4 -> section 5): nền trắng DƯỚI canvas (z-index 0 < canvas 1) — chỉ đổi màu bg, hoa vẫn nguyên */
+/* Turn white (section 4 -> section 5): white background BELOW canvas (z-index 0 < canvas 1) — only the background changes, the flower stays intact */
 .daylight{position:fixed;inset:0;z-index:0;pointer-events:none;background:#f5f4f0;opacity:0}
-/* Sắc nền theo section: 2 lớp cross-fade, chỉ đổi opacity -> compositor lo, không repaint mỗi frame */
+/* Background tint by section: 2 cross-fading layers, changing only opacity -> handled by the compositor, no repaint each frame */
 .tone{position:fixed;inset:0;z-index:0;pointer-events:none;opacity:0}
-/* Gợn caustics giờ là QUAD SHADER trong WebGL (rẻ hơn hạt & CSS): alpha theo dayBlend, xem main.js */
+/* Caustic ripples are now a WebGL QUAD SHADER (cheaper than particles & CSS): alpha follows dayBlend, see main.js */
 /* Lenis smooth scroll */
 html.lenis,html.lenis body{height:auto}
 .lenis.lenis-smooth{scroll-behavior:auto!important}
 .sec:nth-child(even){justify-items:end;text-align:right}
 .sec:nth-child(even) .sectext{margin:2px 2px 0 0}#scroll{height:0}
-/* Section cuối: chữ neo đáy + căn trái (như ảnh tham chiếu) — đặt SAU quy tắc even và specificity cao hơn */
+/* Final section: text anchored to the bottom + left aligned (as in the reference image) — placed AFTER the even rule with higher specificity */
 main > .sec:last-child{align-content:end;justify-items:start;text-align:left;
   padding-bottom:clamp(48px,12vh,140px)}
 main > .sec:last-child .verse{margin-left:2px}
 
-/* Khung viền in: hai đường hairline lồng nhau, như bìa sách cao cấp */
+/* Print-style frame: two nested hairlines, like a luxury book cover */
 .frame{position:fixed;inset:26px;border:1px solid var(--hair);pointer-events:none;z-index:3}
 .frame::after{content:'';position:absolute;inset:6px;border:1px solid rgba(234,229,243,.05)}
 
-/* Vòng quỹ đạo chậm: ellipse hairline + vệ tinh nhỏ, 150s/vòng */
+/* Slow orbit: hairline ellipse + small satellite, 150s per revolution */
 .orbit{position:fixed;left:50%;top:50%;width:min(88vmin,780px);aspect-ratio:1;
   transform:translate(-50%,-50%) rotate(-11deg) scaleY(.8);pointer-events:none;z-index:1}
 .orbit::before{content:'';position:absolute;inset:0;border:1px solid rgba(234,229,243,.10);border-radius:50%}
@@ -100,7 +101,7 @@ main > .sec:last-child .verse{margin-left:2px}
   transform:scaleY(1.25);box-shadow:0 0 14px 2px rgba(234,229,243,.30)}
 @keyframes spin{to{transform:rotate(360deg)}}
 
-/* Lớp chữ: micro-label giãn chữ, headline serif nghiêng lớn */
+/* Text layer: letter-spaced micro-label, large italic serif headline */
 .ui{position:fixed;inset:0;pointer-events:none;z-index:4}
 .eyebrow{position:fixed;top:54px;left:58px;font:300 10px/1 Inter,system-ui,sans-serif;
   letter-spacing:.38em;text-transform:uppercase;color:color-mix(in srgb,var(--ink) 66%,transparent)}
@@ -120,11 +121,11 @@ main > .sec:last-child .verse{margin-left:2px}
 .pageno{position:fixed;right:58px;bottom:40px;font:300 10px/1 Inter,system-ui,sans-serif;
   letter-spacing:.3em;color:color-mix(in srgb,var(--ink) 60%,transparent);font-variant-numeric:tabular-nums}
 
-/* Đã bỏ .vignette và .grain: 2 layer phủ full-screen, ~0.85 ms/frame task (≈20%),
-   trong khi ở cường độ cũ gần như không nhìn thấy. Xem Readme.md § "Hiệu ứng đã bỏ". */
+/* Removed .vignette and .grain: 2 full-screen overlay layers, ~0.85 ms/frame task (≈20%),
+   while barely visible at their previous intensity. See Readme.md § "Hiệu ứng đã bỏ". */
 
-/* ---------- Scrollbar tuỳ biến: hairline theo --ink (desktop) ---------- */
-/* Vì --ink đổi theo bảng màu và lật sang mực tối ở sec5, thanh cuộn tự đổi màu theo. */
+/* ---------- Custom scrollbar: hairline follows --ink (desktop) ---------- */
+/* Since --ink follows the palette and turns dark in sec5, the scrollbar changes color automatically. */
 html{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--ink) 26%,transparent) transparent}
 html::-webkit-scrollbar{width:12px;height:12px;background:var(--bg0,#0d0d16)}
 html::-webkit-scrollbar-track{background:transparent}
@@ -134,14 +135,14 @@ html::-webkit-scrollbar-thumb:hover{background:color-mix(in srgb,var(--ink) 46%,
 html::-webkit-scrollbar-thumb:active{background:color-mix(in srgb,var(--ink) 62%,transparent);background-clip:content-box}
 html::-webkit-scrollbar-corner{background:transparent}
 
-/* ---------- Scrollbar dựng tay cho mobile ----------
-   Chrome Android / iOS dùng overlay scrollbar nên ::-webkit-scrollbar bị bỏ qua -> tự vẽ thumb.
-   Vị trí do CSS scroll-driven animation lo (0 JS/frame); JS chỉ đặt --sbh (tỉ lệ khung nhìn) khi resize. */
+/* ---------- Hand-built scrollbar for mobile ----------
+   Chrome Android / iOS use overlay scrollbars, so ::-webkit-scrollbar is ignored -> draw the thumb manually.
+   CSS scroll-driven animation handles position (0 JS/frame); JS only sets --sbh (viewport ratio) on resize. */
 .sbar{display:none}
 @supports (animation-timeline: scroll()) {
   @media (pointer:coarse), (max-width:640px){
-    /* Tắt scrollbar NATIVE ở đúng nơi vẽ thanh tay — trước đây vẽ thêm .sbar mà vẫn để native
-       -> trên cửa sổ hẹp (pointer:fine) thấy 2 thanh chồng nhau (scrollbar artifact). */
+    /* Disable the NATIVE scrollbar wherever the custom bar is drawn — previously .sbar was added without hiding the native one
+       -> narrow windows (pointer:fine) showed two overlapping bars (scrollbar artifact). */
     html{scrollbar-width:none}
     html::-webkit-scrollbar{width:0;height:0;display:none}
     .sbar{display:block;position:fixed;top:0;right:2px;width:3px;height:100%;z-index:6;pointer-events:none}
@@ -152,7 +153,7 @@ html::-webkit-scrollbar-corner{background:transparent}
   }
 }
 @media (max-width:640px){
-  /* Mobile: chừa lề an toàn cho tai thỏ, bớt padding ngang để câu thơ không gãy vụn */
+  /* Mobile: leave safe margins for the notch, reduce horizontal padding so verses do not wrap excessively */
   .sec{min-height:100vh;min-height:100svh;
     padding:0 max(24px,env(safe-area-inset-right)) 0 max(24px,env(safe-area-inset-left));gap:12px}
   .secno{font-size:9px;letter-spacing:.3em}
@@ -165,7 +166,7 @@ html::-webkit-scrollbar-corner{background:transparent}
   .year{display:none}
   .headline{left:30px;bottom:18vh}
   .pageno{right:max(24px,env(safe-area-inset-right))}
-  /* Section 01 trên mobile: text bắt đầu ở top 25%, nhường nửa dưới cho hoa ở góc phải */
+  /* Section 01 on mobile: text starts at top 25%, leaving the lower half for the flower in the right corner */
   .sec:first-child{align-content:start;
     padding-top:max(25svh,calc(env(safe-area-inset-top) + 26px))}
 }

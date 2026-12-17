@@ -87,17 +87,17 @@ pre#out{margin:6px 0 8px;padding:8px;border:1px solid var(--line);border-radius:
 (async () => {
   'use strict';
 
-  // ---------- hằng số: bản sao từ main.js ----------
+  // ---------- constants: copied from main.js ----------
   const P = { N: 120, M: 28 };
   const Q = [[40, 370], [160, 510], [310, 270], [470, 430]];
   const W = { w0: 6, w1: 63, w2: 49, t1: 0.30, t2: 0.72 };   // st = n*s*w0 ; c1 = t1*A + n*s*w1 ; c2 = t2*A + n*s*w2
   const AXIS = { deg: Math.atan2(400, 255) * 180 / Math.PI };  // = 57.47°
-  // v3 — nụ = cánh CUỘN (không còn thu nhỏ + xoay): curl (rad khi còn nụ), wrap (bề ngang),
-  // tilt (nghiêng quanh trục radial), stagger (lệch nhịp), tau (hằng số thời gian lò xo, ζ=1)
+  // v3 — bud = CURLED petals (no longer scaled down + rotated): curl (radians in bud), wrap (width),
+  // tilt (around radial axis), stagger (timing offset), tau (spring time constant, ζ=1)
   const BUD = { curl: 0.56, wrap: 0.8, tilt: 1.45, base: 40, stagger: 0.35, tau: 0.28, zeta: 0.55 };
   const LAYERS = [
-    { n: 9, s: 0.47, off: 0 },    // lớp ngoài — nở trước
-    { n: 9, s: 0.30, off: 20 },   // lớp trong  — nở sau
+    { n: 9, s: 0.47, off: 0 },    // outer layer — blooms first
+    { n: 9, s: 0.30, off: 20 },   // inner layer — blooms later
   ];
   const FLOW = { radius: 300, scale: 140, drag: 160, amp: 82 };
   const WIND = { amp: 46, period: 3.4 };
@@ -105,10 +105,10 @@ pre#out{margin:6px 0 8px;padding:8px;border:1px solid var(--line);border-radius:
   const GLSL_FLOW = `#define R0 ${FLOW.radius.toFixed(1)}\n#define FLOW_SCALE ${FLOW.scale.toFixed(1)}\n`
     + `#define DRAG ${FLOW.drag.toFixed(1)}\n#define WIND_AMP ${WIND.amp.toFixed(1)}\n#define WIND_PERIOD ${WIND.period.toFixed(1)}\n`;
   const state = {
-    mode: 'petal',        // 'petal' = một cánh · 'bud' = cả bụp 18 cánh
-    open: 1,              // 0 = nụ, 1 = mở hoàn toàn (kéo tay)
-    anim: false,          // đang chạy lò xo nở/khép hay không
-    peakOpen: 1,          // đỉnh overshoot gần nhất (chỉ để đọc)
+    mode: 'petal',        // 'petal' = one petal · 'bud' = all 18 petals
+    open: 1,              // 0 = bud, 1 = fully open (manual drag)
+    anim: false,          // whether bloom/fold springs are running
+    peakOpen: 1,          // latest overshoot peak (read-only)
     wind: 0.35, energy: 0.15,
     showFill: true, showLines: true, showRim: true,
   };
@@ -118,14 +118,14 @@ pre#out{margin:6px 0 8px;padding:8px;border:1px solid var(--line);border-radius:
   const smoothstep = (e0, e1, x) => { const t = clamp01((x - e0) / (e1 - e0)); return t * t * (3 - 2 * t); };
   const round1 = (v) => Math.round(v * 10) / 10;
   const num = (v) => (Math.round(v * 100) / 100).toString();
-  // Hệ toạ độ của trục u: s = dọc trục (cùng chiều AXIS_ANG), t = ngang trục (phía dương = trái trục).
+  // u-axis coordinates: s = along axis (direction of AXIS_ANG), t = across axis (positive = left of axis).
   const axisVec = () => { const a = AXIS.deg * Math.PI / 180; return [Math.cos(a), Math.sin(a)]; };
   const toAxis = (x, y) => { const [c, s] = axisVec(); return [x * c + y * s, -x * s + y * c]; };
   const fromAxis = (u, v) => { const [c, s] = axisVec(); return [u * c - v * s, u * s + v * c]; };
 
-  // ---------- shader của trang chính (nếu không tải được -> material thay thế) ----------
+  // ---------- main page shader (fallback material if loading fails) ----------
   const banner = document.getElementById('banner');
-  // tách file shader theo marker "// ---------- KEY ----------" (giống main.js)
+  // Split shader file by marker "// ---------- KEY ----------" (as in main.js)
   const parseChunks = (all) => {
     const re = /^[ \t]*\/\/[ \t]*-{3,}[ \t]*([A-Z][A-Z0-9_]*)/gm;
     const marks = []; let m;
@@ -142,7 +142,7 @@ pre#out{margin:6px 0 8px;padding:8px;border:1px solid var(--line);border-radius:
   try {
     const [resMain, resV3] = await Promise.all([
       fetch('../../shaders.glsl', { cache: 'no-store' }),
-      fetch('../bloom_v3.glsl', { cache: 'no-store' }),      // VERT v3 dùng chung với page timeline
+      fetch('../bloom_v3.glsl', { cache: 'no-store' }),      // VERT v3 shared with timeline page
     ]);
     if (!resMain.ok) throw new Error('shaders.glsl HTTP ' + resMain.status);
     if (!resV3.ok) throw new Error('bloom_v3.glsl HTTP ' + resV3.status);
@@ -170,7 +170,7 @@ pre#out{margin:6px 0 8px;padding:8px;border:1px solid var(--line);border-radius:
   grid.material.transparent = true; grid.material.opacity = 0.5; grid.material.depthTest = false;
   grid.renderOrder = -2; scene.add(grid);
 
-  // ---------- uniforms (bảng màu "cool" như main.js) ----------
+  // ---------- uniforms ("cool" palette as in main.js) ----------
   const col = (h) => new THREE.Color(h);
   const ramp = ['#ff3d5a', '#c02ad0', '#8e56ea', '#c0adf4', '#b9c3ff'];
   const lightA = 43 * Math.PI / 180;
@@ -198,7 +198,7 @@ pre#out{margin:6px 0 8px;padding:8px;border:1px solid var(--line);border-radius:
     rim: new THREE.LineBasicMaterial({ color: 0xc0adf4, transparent: true, opacity: 0.85, depthWrite: false, depthTest: false }),
   };
 
-  // ---------- dựng hình: chép nguyên công thức createGeometries() ----------
+  // ---------- geometry: copy the createGeometries() formula ----------
   function buildPetal() {
     const N = P.N, M = P.M, V = N * M;
     const pos = new Float32Array(V * 3), aPetal = new Float32Array(V * 2), aBake = new Float32Array(V * 3);
@@ -240,13 +240,13 @@ pre#out{margin:6px 0 8px;padding:8px;border:1px solid var(--line);border-radius:
     return { pos, aPetal, aBake, lineIdx, rimIdx, fillIdx, lmax, ax };
   }
 
-  // Instance v3: cánh luôn ở hướng RADIAL (không còn góc "nụ"): đóng/mở do độ cong.
+  // Instance v3: petals always face RADIALLY (no "bud" angle): curvature controls opening/closing.
   function makePetal(p) {
-    p.curlK = 0.90 + p.seed * 0.20;      // biến thiên nhẹ: nụ thật không đối xứng
+    p.curlK = 0.90 + p.seed * 0.20;      // slight variation: real buds are asymmetric
     p.wrapK = 0.92 + p.seed * 0.16;
     p.tiltK = 0.88 + p.seed * 0.24;
     p.open = state.open; p.target = state.open; p.vel = 0; p.tStart = 0;
-    // sức nặng: cánh ngoài hơi "nặng" hơn cánh trong (chậm ~12%)
+    // Weight: outer petals are slightly "heavier" than inner petals (~12% slower)
     p.tau = BUD.tau * (0.88 + p.seed * 0.24) * (p.layer === 0 ? 1.12 : 1.0);
     p.peak = 0;
     return p;
@@ -264,7 +264,7 @@ pre#out{margin:6px 0 8px;padding:8px;border:1px solid var(--line);border-radius:
   }
   const singlePetal = () => makePetal({ rot: 0, s: 1, mir: 1, seed: 0.37, layer: 0 });
 
-  // iRot: chỉ phần TĨNH (hướng radial + sc^1.6/sc^1.4) — độ mở nằm ở iOpen, không bake vào đây
+  // iRot: STATIC component only (radial direction + sc^1.6/sc^1.4) — openness is in iOpen, not baked here
   function bakeInstances(inst) {
     const n = inst.length;
     const irot = new Float32Array(n * 4), rot = new Float32Array(n), sc = new Float32Array(n);
@@ -277,7 +277,7 @@ pre#out{margin:6px 0 8px;padding:8px;border:1px solid var(--line);border-radius:
     return { irot, rot, sc };
   }
 
-  // ---------- tay nắm (kéo trực tiếp) ----------
+  // ---------- handles (drag directly) ----------
   const handleGeo = new THREE.SphereGeometry(1, 16, 10);
   const mkHandle = (color) => {
     const m = new THREE.Mesh(handleGeo, new THREE.MeshBasicMaterial({
@@ -286,7 +286,7 @@ pre#out{margin:6px 0 8px;padding:8px;border:1px solid var(--line);border-radius:
   };
   const handles = [0, 1, 2, 3, 4, 5].map((i) => { const h = mkHandle(i < 4 ? 0xff4d5c : 0xf6aa0e); h.userData.i = i; return h; });
 
-  // đường bao điều khiển Q0..Q3 (nét đứt) + trục u — buffer cấp sẵn, chỉ ghi lại toạ độ khi kéo
+  // Q0..Q3 control polygon (dashed) + u axis — preallocated buffer, update coordinates only when dragging
   const polyGeo = new THREE.BufferGeometry();
   polyGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(4 * 3), 3));
   const polyMat = new THREE.LineDashedMaterial({ color: 0xff4d5c, dashSize: 18, gapSize: 12, transparent: true, opacity: 0.45, depthTest: false });
@@ -295,7 +295,7 @@ pre#out{margin:6px 0 8px;padding:8px;border:1px solid var(--line);border-radius:
   axisGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(2 * 3), 3));
   const axisLine = new THREE.Line(axisGeo, new THREE.LineBasicMaterial({ color: 0x6ea3ff, transparent: true, opacity: 0.5, depthTest: false }));
   axisLine.renderOrder = 7; axisLine.frustumCulled = false; scene.add(axisLine);
-  // chân vuông góc: hạ mỗi điểm Q xuống trục u → thấy ngay (s, t) của nó
+  // Perpendicular feet: project each Q point onto the u axis to show its (s, t)
   const footGeo = new THREE.BufferGeometry();
   footGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(4 * 2 * 3), 3));
   const feet = new THREE.LineSegments(footGeo, new THREE.LineBasicMaterial({ color: 0x6ea3ff, transparent: true, opacity: 0.22, depthTest: false }));
@@ -325,17 +325,17 @@ pre#out{margin:6px 0 8px;padding:8px;border:1px solid var(--line);border-radius:
     ap.needsUpdate = true;
     const fp = footGeo.attributes.position;
     for (let i = 0; i < 4; i++) {
-      const [x, y] = pts[i], s = x * ax[0] + y * ax[1];       // hình chiếu lên trục u
+      const [x, y] = pts[i], s = x * ax[0] + y * ax[1];       // projection onto u axis
       fp.array.set([x, y, 0, ax[0] * s, ax[1] * s, 0], i * 6);
     }
     fp.needsUpdate = true;
-    // Gizmo ở toạ độ RIÊNG của cánh: chỉ có nghĩa khi xem một cánh (chế độ bụp thì cánh đã xoay/thu nhỏ)
+    // Gizmo in petal-local coordinates: only meaningful for one petal (bud mode rotates/scales petals)
     const show = state.mode === 'petal';
     handles.forEach((h) => { h.visible = show; });
     poly.visible = show; axisLine.visible = show; feet.visible = show;
   }
 
-  // ---------- dựng lại hình ----------
+  // ---------- rebuild geometry ----------
   let built = null, insts = [], baked = null;
   const objs = { fill: null, lines: null, rim: null };
 
@@ -346,7 +346,7 @@ pre#out{margin:6px 0 8px;padding:8px;border:1px solid var(--line);border-radius:
       if (!o) continue;
       group.remove(o);
       o.geometry.dispose();
-      if (SHADERS) o.material.dispose();          // material shader tạo mới mỗi lần dựng
+      if (SHADERS) o.material.dispose();          // shader material is recreated on each rebuild
       objs[k] = null;
     }
   }
@@ -365,7 +365,7 @@ pre#out{margin:6px 0 8px;padding:8px;border:1px solid var(--line);border-radius:
     });
     const iRot = new THREE.InstancedBufferAttribute(baked.irot, 4);
     const iOpenBuff = new THREE.InstancedBufferAttribute(iOpen, 1);
-    iOpenBuff.setUsage(THREE.DynamicDrawUsage);        // cập nhật mỗi frame khi nở/khép
+    iOpenBuff.setUsage(THREE.DynamicDrawUsage);        // updated every frame while blooming/folding
     iOpenAttr = iOpenBuff;
     return (idx) => {
       const g = new THREE.InstancedBufferGeometry();
@@ -381,7 +381,7 @@ pre#out{margin:6px 0 8px;padding:8px;border:1px solid var(--line);border-radius:
       return g;
     };
   }
-  // đẩy độ mở per-petal lên GPU (18 float — rẻ hơn nhiều so với rebuild geometry)
+  // Send per-petal openness to the GPU (18 floats — much cheaper than rebuilding geometry)
   function syncOpen() {
     if (!iOpenAttr) return;
     const arr = iOpenAttr.array;
@@ -389,7 +389,7 @@ pre#out{margin:6px 0 8px;padding:8px;border:1px solid var(--line);border-radius:
     iOpenAttr.needsUpdate = true;
   }
 
-  // Fallback: bake luôn phép biến đổi instance ra CPU (không cần shader).
+  // Fallback: bake instance transforms on the CPU (no shader needed).
   function cpuGeos() {
     const V = built.pos.length / 3, n = insts.length, total = V * n;
     const pos = new Float32Array(total * 3);
@@ -456,7 +456,7 @@ pre#out{margin:6px 0 8px;padding:8px;border:1px solid var(--line);border-radius:
     if (objs.rim) objs.rim.visible = state.showRim;
   }
 
-  // ---------- orbit control (tự viết, không cần OrbitControls) ----------
+  // ---------- orbit control (custom, no OrbitControls needed) ----------
   const view = { target: new THREE.Vector3(255, 400, 0), radius: 1500, theta: 0.12, phi: 1.34 };
   const applyView = () => {
     const sp = new THREE.Spherical(view.radius, view.phi, view.theta);
@@ -464,7 +464,7 @@ pre#out{margin:6px 0 8px;padding:8px;border:1px solid var(--line);border-radius:
     camera.lookAt(view.target);
   };
   const fitView = () => {
-    // Bbox của thứ THẬT SỰ được vẽ: cộng phép biến đổi instance (xoay/lật/thu nhỏ) vào từng đỉnh lấy mẫu.
+    // Bounding box of what is ACTUALLY drawn: apply instance transforms (rotate/flip/scale) to each sampled vertex.
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     const V = built.pos.length / 3, step = Math.max(1, Math.floor(V / 800));
     for (let k = 0; k < insts.length; k++) {
@@ -477,7 +477,7 @@ pre#out{margin:6px 0 8px;padding:8px;border:1px solid var(--line);border-radius:
       }
     }
     if (state.mode === 'petal') {
-      // tay nắm có thể nằm ngoài lưới (điểm điều khiển Bézier) -> phải nằm trong khung
+      // Handles can lie outside the mesh (Bézier control points) -> include them in the frame
       handlePoints().forEach(([x, y]) => {
         if (x < minX) minX = x; if (x > maxX) maxX = x;
         if (y < minY) minY = y; if (y > maxY) maxY = y;
@@ -486,7 +486,7 @@ pre#out{margin:6px 0 8px;padding:8px;border:1px solid var(--line);border-radius:
     view.target.set((minX + maxX) / 2, (minY + maxY) / 2, 0);
     view.radius = Math.max(maxX - minX, maxY - minY) * 1.6 + 90;
     view.theta = 0.12; view.phi = 1.34;
-    // Bù panel bên phải: dịch tâm nhìn sang phải để vật thể nằm giữa vùng trống (chỉ trên màn rộng)
+    // Compensate for the right panel: shift view center right to center the object in the available space (wide screens only)
     const pw = $('panel').getBoundingClientRect().width;
     if (innerWidth > 900 && pw < innerWidth * 0.4) {
       const perPx = 2 * view.radius * Math.tan(camera.fov * Math.PI / 360) / innerHeight;
@@ -501,10 +501,10 @@ pre#out{margin:6px 0 8px;padding:8px;border:1px solid var(--line);border-radius:
   const worldPerPx = () => 2 * view.radius * Math.tan(camera.fov * Math.PI / 360) / innerHeight;
 
   function pickHandle(ev) {
-    if (!handles[0].visible) return -1;            // gizmo ẩn ở chế độ bụp
+    if (!handles[0].visible) return -1;            // gizmo hidden in bud mode
     const r = canvas.getBoundingClientRect();
     const v = new THREE.Vector3();
-    let best = -1, bestD = 16;                      // bán kính bắt 16px: tay nắm nhỏ vẫn dễ trúng
+    let best = -1, bestD = 16;                      // 16px hit radius makes small handles easy to grab
     handles.forEach((h, i) => {
       v.copy(h.position);
       v.project(camera);
@@ -527,7 +527,7 @@ pre#out{margin:6px 0 8px;padding:8px;border:1px solid var(--line);border-radius:
     if (!p) return;
     if (i < 4) {
       if (keepT) {
-        // Shift: chỉ trượt dọc trục u — giữ nguyên thành phần ngang trục của điểm
+        // Shift: slide only along the u axis — preserve the point's transverse component
         const [c, s] = axisVec();
         const [x, y] = fromAxis(p.x * c + p.y * s, toAxis(Q[i][0], Q[i][1])[1]);
         Q[i][0] = round1(x); Q[i][1] = round1(y);
@@ -560,7 +560,7 @@ pre#out{margin:6px 0 8px;padding:8px;border:1px solid var(--line);border-radius:
     }
   });
   canvas.addEventListener('pointermove', (e) => {
-    if (!pointers.has(e.pointerId)) {                        // chỉ đổi con trỏ khi hover
+    if (!pointers.has(e.pointerId)) {                        // change cursor only on hover
       canvas.style.cursor = pickHandle(e) >= 0 ? 'pointer' : '';
       return;
     }
@@ -667,7 +667,7 @@ pre#out{margin:6px 0 8px;padding:8px;border:1px solid var(--line);border-radius:
     const on = () => {
       const s = +iS.value, t = +iT.value;
       if (!Number.isFinite(s) || !Number.isFinite(t)) return;
-      const [x, y] = fromAxis(s, t);                          // (dọc trục, ngang trục) -> toạ độ cánh
+      const [x, y] = fromAxis(s, t);                          // (along axis, across axis) -> petal coordinates
       Q[i][0] = round1(x); Q[i][1] = round1(y);
       rebuild();
     };
@@ -695,13 +695,13 @@ pre#out{margin:6px 0 8px;padding:8px;border:1px solid var(--line);border-radius:
   slider($('bud'), 's lớp ngoài', () => LAYERS[0].s, (v) => { LAYERS[0].s = v; rebuild(); }, 0.1, 0.8, 0.01, 2);
   slider($('bud'), 's lớp trong', () => LAYERS[1].s, (v) => { LAYERS[1].s = v; rebuild(); }, 0.1, 0.8, 0.01, 2);
 
-  // kéo tay: đặt thẳng độ mở mọi cánh (không chạy lò xo)
+  // Manual drag: set openness of all petals directly (without springs)
   function scrubOpen(v) {
     state.anim = false;
     insts.forEach((p) => { p.open = v; p.target = v; p.vel = 0; });
     syncOpen();
   }
-  // nở/khép: lò xo tới hạn per-cánh; lớp ngoài trước, lệch nhịp thêm theo seed
+  // Bloom/fold: critically damped spring per petal; outer layer first, with additional seed-based offset
   function bloomTo(target) {
     const now = performance.now() / 1000;
     state.anim = true;
@@ -746,7 +746,7 @@ const Q = [${Q.map((p) => `[${num(p[0])}, ${num(p[1])}]`).join(', ')}];
     setTimeout(() => { $('copy').textContent = 'Copy'; }, 1200);
   });
 
-  // ---------- resize + vòng lặp ----------
+  // ---------- resize + loop ----------
   const resize = () => {
     const w = innerWidth, h = innerHeight;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -765,9 +765,9 @@ const Q = [${Q.map((p) => `[${num(p[0])}, ${num(p[1])}]`).join(', ')}];
     t += dt * (0.4 + 2 * state.energy);
     U.uTime.value = t; U.uPhase.value = t; U.uWind.value = state.wind; U.uEnergy.value = state.energy;
 
-    // nở/khép: 18 lò xo có QUÁN TÍNH (ζ < 1) — bung quá 1.0 rồi nảy nhẹ, lắng về đúng P0
+    // Bloom/fold: 18 springs with INERTIA (ζ < 1) — overshoot 1.0, bounce slightly, settle at P0
     if (state.anim) {
-      const now = performance.now() / 1000;  // (chỉ dùng cho lịch khởi động từng cánh)
+      const now = performance.now() / 1000;  // (only used to schedule each petal's start)
       let busy = false, peak = 0;
       for (const p of insts) {
         if (now < p.tStart) busy = true;
@@ -776,7 +776,7 @@ const Q = [${Q.map((p) => `[${num(p[0])}, ${num(p[1])}]`).join(', ')}];
         p.vel += (w * w * (p.target - p.open) - c * p.vel) * dt;
         p.open += p.vel * dt;
         if (p.open > p.peak) p.peak = p.open;
-        // lắng: biên độ + vận tốc đều dưới ngưỡng, hoặc chốt cứng sau ~1 chu kỳ rưỡi
+        // Settled: amplitude + velocity below threshold, or force completion after ~1.5 cycles
         const done = Math.abs(p.target - p.open) < 3e-3 && Math.abs(p.vel) < 3e-3;
         const timeout = now - p.tStart > 2.4 + 4 * p.tau;
         if (done || timeout) { p.open = p.target; p.vel = 0; } else busy = true;
@@ -786,14 +786,14 @@ const Q = [${Q.map((p) => `[${num(p[0])}, ${num(p[1])}]`).join(', ')}];
       state.peakOpen = peak;
       if (!busy) { state.anim = false; state.open = insts[0].open; syncInputs(); }
     }
-    if (t - statLast > 0.12) {                        // đọc đỉnh overshoot, throttle
+    if (t - statLast > 0.12) {                        // read overshoot peak, throttled
       statLast = t;
       const el = $('bloomStat');
       if (el) el.textContent = 'peak ' + (state.peakOpen || 0).toFixed(3) + ' → settle ' + insts[0].open.toFixed(3)
         + (state.anim ? ' (đang chạy)' : '');
     }
     applyView();
-    const k = worldPerPx() * 7;                  // tay nắm luôn ~7px bán kính ở mọi khoảng cách
+    const k = worldPerPx() * 7;                  // handles stay ~7px in radius at any distance
     handles.forEach((h) => h.scale.setScalar(k));
     renderer.render(scene, camera);
   });
