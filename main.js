@@ -361,61 +361,10 @@ async function initScene(shaders) {
   }));
   [[new THREE.Mesh(G.fill, mat(0.05)), 1], [new THREE.LineSegments(G.lines, mat(0.20)), 2], [new THREE.LineSegments(G.rim, mat(0.62)), 3]]
     .forEach(([o, ro]) => { o.frustumCulled = false; o.renderOrder = ro; group.add(o); });
-  const { dust, dustU, dustSprite, DUST } = createDust({ scene, U });
+  const { dust, foregroundDust, dustU, dustSprite, DUST } = createDust({ scene, U });
 
-  // ---- INTRO DUST: a burst of water particles rises as the curtain opens (P(-1) -> P0) ----
-  // Reuse the baked sprite. 140 additive particles span z -260..+60, placing some in FRONT of the flower and some behind,
-  // creating depth as the camera moves in. Runs once and switches itself off when finished, costing nothing after the intro.
-  const IDUST = { n: 220, spread: 1800, k: 3400, dur: 3.6, opacity: 0.7 };
-  const iDustGeo = new THREE.BufferGeometry();
-  {
-    const ip = new Float32Array(IDUST.n * 3), isz = new Float32Array(IDUST.n), isd = new Float32Array(IDUST.n);
-    let sd = 777003;                                    // fixed LCG -> same dust burst on every load
-    const rnd = () => (sd = (sd * 1103515245 + 12345) % 2147483648) / 2147483648;
-    for (let i = 0; i < IDUST.n; i++) {
-      ip[i * 3] = (rnd() - 0.5) * IDUST.spread;
-      ip[i * 3 + 1] = (rnd() - 0.5) * 260;              // around the center: shader raises them
-      ip[i * 3 + 2] = -260 + rnd() * 320;               // in front of / behind the flower
-      isz[i] = 1.2 + rnd() * 3.0;
-      isd[i] = rnd();
-    }
-    iDustGeo.setAttribute('position', new THREE.BufferAttribute(ip, 3));
-    iDustGeo.setAttribute('aSize', new THREE.BufferAttribute(isz, 1));
-    iDustGeo.setAttribute('aSeed', new THREE.BufferAttribute(isd, 1));
-  }
-  const iDustU = { uT: { value: 0 }, uPixel: dustU.uPixel, uK: { value: IDUST.k },
-                   uOpacity: { value: 0 }, uColor: U.uC3, uSprite: { value: dustSprite } };
-  const iDust = new THREE.Points(iDustGeo, new THREE.ShaderMaterial({
-    uniforms: iDustU, transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending,
-    vertexShader: [
-      'uniform float uT, uPixel, uK;',
-      'attribute float aSize, aSeed;',
-      'varying float vA;',
-      'void main(){',
-      '  float t = clamp((uT - aSeed * 0.28) / 0.72, 0.0, 1.0);',      // stagger: later particles rise later
-      '  float e = 1.0 - pow(1.0 - t, 2.2);',                          // ease-out: rise quickly, then slow down
-      '  vec3 p = position;',
-      '  p.y += mix(-560.0, 1500.0, e) * (0.75 + 0.5 * aSeed);',        // fly UP, varying the distance
-      '  p.x += sin(aSeed * 31.4 + t * 3.6) * 90.0 * e;',               // gradually increasing sideways sway
-      '  p.z += cos(aSeed * 17.7 + t * 2.8) * 60.0 * e;',
-      '  vec4 mv = modelViewMatrix * vec4(p, 1.0);',
-      '  gl_PointSize = clamp(aSize * uPixel * uK / max(1.0, -mv.z), 2.0, 34.0);',
-      '  gl_Position = projectionMatrix * mv;',
-      '  vA = smoothstep(0.0, 0.16, t) * (1.0 - smoothstep(0.62, 1.0, t));',  // appear, then fade
-      '}',
-    ].join('\n'),
-    fragmentShader: [
-      'uniform vec3 uColor; uniform float uOpacity; uniform sampler2D uSprite;',
-      'varying float vA;',
-      'void main(){',
-      '  float a = texture2D(uSprite, gl_PointCoord).a;',
-      '  gl_FragColor = vec4(uColor, a * vA * uOpacity);',
-      '}',
-    ].join('\n'),
-  }));
-  iDust.frustumCulled = false;
-  iDust.renderOrder = 0.5; iDust.visible = false; scene.add(iDust);   // between glow (0) and fill (1)
-  let iDustT = 0;
+  // The existing dust layers rise into place as the curtain opens.
+  let dustIntro = 0;
 
   const frameZ = (aspect) => Math.max(760, FRAME.flowerW / FRAME.p1Fill / aspect)
     / (2 * Math.tan(THREE.MathUtils.degToRad(17.5)));   // keep height 760, but ensure enough width for the flower in portrait
@@ -697,13 +646,10 @@ async function initScene(shaders) {
     cauU.uDay.value = dayBlend;        // sunlit ripples follow the same whiteness — alpha 0 outside sec5, so the GPU mostly skips them
     caustics.visible = dayBlend > 0.01; // outside sec5: skip the full-screen pass entirely instead of rasterizing and discarding
     dustU.uDrift.value = scrollY * DUST.driftK;          // dust drifts more slowly than the page -> distant layer
-    dustU.uOpacity.value = DUST.opacity * (1 - dayBlend);
-    dust.visible = dayBlend < 0.99;    // white paper covers everything -> stop drawing 80 particles (0 work)
-    // Intro dust: one burst from curtain opening; disable the object entirely when done (0 draw, 0 fill)
-    if (begun && iDustT < 1) iDustT = Math.min(1, iDustT + dt / IDUST.dur);
-    iDustU.uT.value = iDustT;
-    iDustU.uOpacity.value = IDUST.opacity * (1 - smoothstep(0.86, 1, iDustT));
-    iDust.visible = begun && iDustT < 0.999;
+    if (begun && dustIntro < 1) dustIntro = Math.min(1, dustIntro + dt / 3.6);
+    dustU.uIntro.value = dustIntro;
+    dustU.uOpacity.value = DUST.opacity * (1 - dayBlend) * smoothstep(0, 0.16, dustIntro);
+    dust.visible = foregroundDust.visible = begun && dayBlend < 0.99;
     // Before the curtain opens, target = 1 (hold P1) -> load in the exact P1 state; only after reveal does the spring return to P0.
     const sTarget = begun ? smoothstep(0, 1 / (SECN - 1), f) : 1;   // 0 = P0, 1 = P1 (end of section 2)
     scrollVel += (P_TWEEN.k * (sTarget - scrollBlend) - P_TWEEN.c * scrollVel) * dt;
@@ -765,12 +711,11 @@ async function initScene(shaders) {
   const dispose = () => {
     ac.abort(); trigger?.kill(); renderer.setAnimationLoop(null);
     group.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); });
-    dust.geometry.dispose(); dust.material.dispose();     // dust is outside the group — dispose separately
-    iDust.geometry.dispose(); iDust.material.dispose();   // same for intro dust
+    dust.geometry.dispose(); foregroundDust.geometry.dispose(); dust.material.dispose(); // Shared material.
     glowTex.dispose(); dustSprite.dispose(); cauRT.dispose();   // texture/RT bake
     renderer.dispose(); renderer.domElement.remove();
   };
-  window.flower = { U, glowU, dustU, cauU, iDustU, renderer, cauRT, glowTex, dustSprite, camera, group, p0Look,
+  window.flower = { U, glowU, dustU, cauU, renderer, cauRT, glowTex, dustSprite, camera, group, p0Look,
     setOpen: (v) => bakeOpen(v, true), dispose,
     // Debug palette: apply ONE palette to all themes (compare flower colors in the same layout).
     // flower.setPalette({ ramp:[5], deep, glow:{halo,mid,core,streak}, tone, toneA, paper })
