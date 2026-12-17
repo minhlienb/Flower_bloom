@@ -477,6 +477,20 @@ async function initScene(shaders) {
   const orbitX = new THREE.Vector3(1, 0, 0);
   let spinProg = 1;                     // separate spin progress: exponential lag, no overshoot (inertia without reversing)
   let themeCur = 0;                     // section color progress (0..SECN-1), delayed by exponential lag
+  const flowerColors = [U.uC0, U.uC1, U.uC2, U.uC3, U.uC4, U.uDeep,
+    glowU.uHalo, glowU.uMid, glowU.uCore, glowU.uStreak];
+  const fromColors = flowerColors.map(({ value }) => value.clone());
+  let paletteOffset = 0, colorFade = 1, currentSection = 0;
+  function fadeToOffset(offset) {
+    flowerColors.forEach(({ value }, i) => fromColors[i].copy(value));
+    paletteOffset = offset;
+    colorFade = 0;
+  }
+  addEventListener('click', (event) => {
+    if (!begun || event.defaultPrevented || event.target.closest('a, button, input, textarea, select, [contenteditable]') ||
+        !window.getSelection().isCollapsed) return;
+    fadeToOffset((paletteOffset + 1) % TH.length);
+  }, { signal });
   let skew = 0, lastY = scrollY, lastSkewT = '';  // A3: text skews with scroll velocity and settles smoothly
   let vinKey = '';                      // .vin based on section center: update only on state changes (no style churn)
   let dayBlend = 0, inkDark = false;    // light background blend (from theme.paper), exponential lag; caustics = quad shader (cauU.uDay)
@@ -603,16 +617,27 @@ async function initScene(shaders) {
     // Continuous progress 0..SECN-1 (section 1 -> last section), slightly delayed by exponential lag for smooth color changes.
     // Each section has a palette: petals + glow + deep (shader) and background hue (tone). Text does NOT change color.
     const kT = begun ? Math.max(0, Math.min(SECN - 1, f * (SECN - 1))) : 0;
+    const section = Math.round(kT);
+    if (section !== currentSection) {
+      currentSection = section;
+      if (paletteOffset) fadeToOffset(0);
+    }
     themeCur += (kT - themeCur) * (1 - Math.exp(-dt * 2.4));
     if (Math.abs(kT - themeCur) < 0.001) themeCur = kT;
     const thI = Math.min(SECN - 2, Math.max(0, Math.floor(themeCur)));
     const thT = smoothstep(0, 1, Math.min(1, Math.max(0, themeCur - thI)));
-    const A = TH[thI], B = TH[thI + 1];
+    const paletteIndex = (thI + paletteOffset) % TH.length;
+    const A = TH[paletteIndex], B = TH[(paletteIndex + 1) % TH.length];
     for (let ci = 0; ci < 5; ci++) U['uC' + ci].value.copy(A.ramp[ci]).lerp(B.ramp[ci], thT);
     U.uDeep.value.copy(A.deep).lerp(B.deep, thT);
     ['halo', 'mid', 'core', 'streak'].forEach((k, i) => {
       glowU['u' + k[0].toUpperCase() + k.slice(1)].value.copy(A.glow[i]).lerp(B.glow[i], thT);
     });
+    if (colorFade < 1) {
+      colorFade = Math.min(1, colorFade + dt / .45);
+      const remaining = 1 - smoothstep(0, 1, colorFade);
+      flowerColors.forEach(({ value }, i) => value.lerp(fromColors[i], remaining));
+    }
     // Background: cross-fade 2 tone layers (only opacity writes -> compositor, no repaint); background color changes once per boundary
     if (toneA && toneB) {
       if (toneIdx !== thI) {

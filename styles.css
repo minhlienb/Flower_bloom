@@ -9,6 +9,18 @@ html{scrollbar-gutter:stable;-webkit-text-size-adjust:100%;text-size-adjust:100%
 body{color:var(--ink);font-family:Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased;
   -webkit-tap-highlight-color:transparent}
 ::selection{background:rgba(122,90,248,.35)}
+html.has-cursor,html.has-cursor :is(a,button){cursor:none}
+.cursor-trail{position:fixed;inset:0;width:100%;height:100%;z-index:10;pointer-events:none;
+  fill:none;stroke:var(--ink);stroke-width:3;stroke-linecap:round}
+.mf-cursor{position:fixed;top:0;left:0;z-index:10;pointer-events:none;color:var(--ink);transition:opacity .15s}
+.mf-cursor.-hidden{opacity:0}
+.mf-cursor::before{content:'';position:absolute;inset:-5px;border-radius:50%;background:currentColor;
+  transition:transform .22s,opacity .22s}
+.mf-cursor.-pointer::before{transform:scale(4);opacity:.25}
+.mf-cursor.-active::before{transform:scale(.7)}
+.mf-cursor-inner::after{content:'';position:absolute;inset:-16px;border:2px solid transparent;
+  border-right-color:currentColor;border-radius:50%;transform:rotate(var(--bearing,0rad));opacity:0;transition:opacity .16s}
+.mf-cursor.guiding:not(.-pointer) .mf-cursor-inner::after{opacity:.8}
 
 /* ---------- Loading (agency-style): text + hairline + %, curtain slides up ---------- */
 html.is-loading{overflow:hidden}   /* only lock scrolling, without changing scrollHeight, so ScrollTrigger measures correctly */
