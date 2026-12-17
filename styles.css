@@ -21,8 +21,8 @@ html.is-loading{overflow:hidden}   /* chỉ khoá cuộn, không đổi scrollHe
 .loader-mark{margin:0;font-family:'Cormorant Garamond',var(--sys-serif);font-style:italic;font-weight:400;
   font-size:clamp(44px,9.6vw,132px);line-height:.9;letter-spacing:-.025em;color:var(--ink);
   white-space:nowrap}
-.loader-sub{margin:-2px 0 0;font:300 10px/1 Inter,var(--sys-sans);letter-spacing:.42em;
-  text-transform:lowercase;color:color-mix(in srgb,var(--ink) 46%,transparent)}
+.loader-sub{margin:-2px 0 0;font:italic 400 clamp(16px,1.3vw,19px)/1.4 'Cormorant Garamond',var(--sys-serif);
+  letter-spacing:.02em;color:color-mix(in srgb,var(--ink) 70%,transparent)}
 .loader-bar{position:relative;width:min(220px,44vw);height:1px;margin-top:10px;
   background:rgba(234,229,243,.16);overflow:hidden}
 .loader-bar i{position:absolute;inset:0;display:block;transform-origin:0 50%;transform:scaleX(0);
@@ -42,6 +42,10 @@ canvas{position:fixed;inset:0;display:block;z-index:1;opacity:1;transition:opaci
   padding:0 max(56px,8vw) 0;gap:10px}
 .secno{margin:0;font:300 10px/1 Inter,system-ui,sans-serif;letter-spacing:.34em;
   color:color-mix(in srgb,var(--ink) 46%,transparent)}
+.scroll-hint{position:absolute;left:max(56px,8vw);bottom:max(32px,env(safe-area-inset-bottom));margin:0;
+  font:300 10px/1.4 Inter,system-ui,sans-serif;letter-spacing:.2em;text-transform:uppercase;
+  color:color-mix(in srgb,var(--ink) 70%,transparent)}
+.scroll-hint span{margin-left:.5em}
 .sectitle{margin:0;font-family:'Cormorant Garamond',Georgia,serif;font-style:italic;font-weight:500;
   font-size:clamp(44px,7vw,96px);line-height:1;letter-spacing:-.01em;color:var(--ink)}
 .sectext{margin:0 0 0 2px;max-width:42ch;font:300 14px/1.7 Inter,system-ui,sans-serif;
@@ -50,8 +54,8 @@ canvas{position:fixed;inset:0;display:block;z-index:1;opacity:1;transition:opaci
 .verse{margin:14px 0 0 2px;max-width:38ch;color:var(--ink);text-shadow:0 1px 24px rgba(0,0,0,.55),0 1px 2px rgba(0,0,0,.35);
   font-family:'Cormorant Garamond',Georgia,serif;font-style:italic;font-weight:400;
   font-size:clamp(22px,2.6vw,34px);line-height:1.62;letter-spacing:.01em}
-.verse cite{display:block;margin-top:16px;font:300 10px/1 Inter,system-ui,sans-serif;letter-spacing:.3em;
-  font-style:normal;text-transform:uppercase;color:color-mix(in srgb,var(--ink) 40%,transparent)}
+.verse cite{display:block;margin-top:16px;font:italic 400 clamp(16px,1.3vw,19px)/1.4 'Cormorant Garamond',Georgia,serif;
+  letter-spacing:.02em;text-transform:none;color:color-mix(in srgb,var(--ink) 70%,transparent)}
 .verse{opacity:0;transform:translateY(22px);
   transition:opacity 1.5s ease .25s,transform 1.5s cubic-bezier(.16,.8,.24,1) .25s,color .7s cubic-bezier(.4,0,.2,1)}
 .sec.vin .verse{opacity:1;transform:none}
@@ -152,9 +156,10 @@ html::-webkit-scrollbar-corner{background:transparent}
   .sec{min-height:100vh;min-height:100svh;
     padding:0 max(24px,env(safe-area-inset-right)) 0 max(24px,env(safe-area-inset-left));gap:12px}
   .secno{font-size:9px;letter-spacing:.3em}
+  .scroll-hint{left:max(24px,env(safe-area-inset-left))}
   .sectitle{font-size:clamp(38px,11vw,56px)}
   .verse{font-size:clamp(19px,5.4vw,24px);line-height:1.68;max-width:100%}
-  .verse cite{margin-top:14px;font-size:9px;letter-spacing:.24em}
+  .verse cite{margin-top:14px}
   .frame{inset:16px}
   .eyebrow{top:34px;left:34px}
   .year{display:none}
