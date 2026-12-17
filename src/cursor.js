@@ -5,7 +5,7 @@ overlay.className = 'stack-overlay';
 overlay.setAttribute('aria-hidden', 'true');
 const label = document.createElement('span');
 label.textContent = 'main stack';
-overlay.append(label, 'GSAP\nCSS\nHTML\nReactJS');
+overlay.append(label, 'GSAP\nUX\nTailwind CSS\nCSS\nHTML\nReactJS');
 document.body.append(overlay);
 let follower, x, y, lastMove;
 

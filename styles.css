@@ -71,6 +71,9 @@ canvas{position:fixed;inset:0;display:block;z-index:1;opacity:1;transition:opaci
 .verse cite{display:block;margin-top:16px;font:italic 400 clamp(16px,1.3vw,19px)/1.4 'Cormorant Garamond',Georgia,serif;
   letter-spacing:.02em;text-transform:none;color:color-mix(in srgb,var(--ink) 70%,transparent)}
 .verse cite a{color:inherit;text-underline-offset:.2em}
+.contact-email{display:inline-block;margin-top:.55em;padding:.12em .6em;color:inherit;
+  border:1px solid color-mix(in srgb,currentColor 55%,transparent);text-decoration:none}
+.contact-email:is(:hover,:focus-visible){border-color:currentColor}
 .stack{display:grid;gap:inherit;justify-self:start;min-width:0}
 .stack .sectitle{width:fit-content}
 @property --reveal-width{syntax:"<length>";inherits:false;initial-value:0px}
@@ -83,7 +86,7 @@ body:has(.stack-overlay.open) .stack{--reveal-width:var(--cut-size)}
 .stack-overlay{position:fixed;top:0;left:0;z-index:9;pointer-events:none;
   aspect-ratio:1;box-sizing:border-box;background:white;mix-blend-mode:difference;
   display:grid;align-content:center;padding-left:4vmin;white-space:pre;color:#333;
-  font:italic 500 min(5.6vw,9.5vh)/1.2 'Cormorant Garamond',Georgia,serif}
+  font:italic 500 min(3.75vw,6.3vh)/1.2 'Cormorant Garamond',Georgia,serif}
 .stack-overlay span{font:400 min(1.4vw,2.4vh)/1.6 Inter,system-ui,sans-serif;letter-spacing:.12em}
 @media (prefers-reduced-motion:no-preference){
   .stack,.stack-overlay{transition:--reveal-width .36s cubic-bezier(.4,0,.2,1)}
