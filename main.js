@@ -17,7 +17,6 @@ const LAYERS = [
 // Y-up coordinates, origin (0,0) = flower center. The petal edge is an S-curve (cubic Bézier).
 const Q = [[40, 370], [160, 510], [310, 270], [470, 430]];
 const AXIS_ANG = Math.atan2(400, 255);
-const TILT_EASE = 0.028;
 // Underwater: hair/petals float, anchored at the center, with free tips lagging behind their bases.
 // Energy = smoothed scroll velocity magnitude; scroll direction creates a current pulling the tips in the opposite direction.
 const FLOW = {
@@ -749,8 +748,9 @@ async function initScene(shaders) {
       group.scale.setScalar((1 + ORBIT.breathe * Math.sin(t * TAU / ORBIT.pb)) * (1 + (P0.scale - P1.scale) * s));
     }
     // Keep the scroll transition; do not tilt the flower with the mouse.
-    tiltY += ((P0.ry - P1.ry) * s - tiltY) * TILT_EASE;
-    tiltX += ((P0.rx - P1.rx) * s - tiltX) * TILT_EASE;
+    const tiltEase = 1 - Math.exp(-dt * 1.7);
+    tiltY += ((P0.ry - P1.ry) * s - tiltY) * tiltEase;
+    tiltX += ((P0.rx - P1.rx) * s - tiltX) * tiltEase;
     // Spin follows its own exponentially lagged progress without overshooting.
     // Reverse scrolling rotates back toward P0.
     spinProg += (sTarget - spinProg) * (1 - Math.exp(-dt * P_SPIN.lag));
