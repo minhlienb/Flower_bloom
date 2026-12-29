@@ -175,11 +175,7 @@ function clickTarget(target) {
 }
 
 function updateLabel(target) {
-  const control = clickTarget(target);
-  const background = !control && document.documentElement.hasAttribute('data-cursor-background') &&
-    !target?.closest('dialog, a, button, input, textarea, select, [contenteditable]') &&
-    window.getSelection().isCollapsed;
-  const text = control ? (control.matches('.project-trigger') ? 'Open' : 'Click') : background ? 'Click' : '';
+  const text = clickTarget(target)?.matches('.project-trigger') ? 'Open' : '';
   if (follower.inner.dataset.label !== text) follower.inner.dataset.label = text;
   follower.el.classList.toggle('has-label', !!text);
 }
@@ -310,10 +306,6 @@ for (const section of document.querySelectorAll('.sec')) {
 for (const element of document.querySelectorAll('main [inert]')) {
   activation.observe(element, {attributeFilter: ['inert']});
 }
-activation.observe(document.documentElement, {attributeFilter: ['data-cursor-background']});
-document.addEventListener('selectionchange', () => {
-  if (follower) updateLabel(document.elementFromPoint(x, y));
-});
 window.addEventListener('resize', refreshCursor);
 window.addEventListener('scroll', refreshCursor, {passive: true});
 window.addEventListener('blur', reset);

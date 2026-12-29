@@ -4,12 +4,11 @@
 
 // ---------- VERT (main petal) ----------
 attribute vec4 iData;
-attribute vec3 iData2;
-attribute vec4 iRot;      // baked according to uOpen: cos(rot), sin(rot), sc^1.6, sc^1.4
+attribute vec4 iRot;      // cos(rot), sin(rot), scale^1.6, scale^1.4
 attribute vec2 aPetal;    // bake: u (along the axis), u^1.25
 attribute vec3 aBake;     // bake: original rho, rho^1.6, rho^1.4 (calculated from the rest shape)
 
-uniform float uOpen, uAmp, uEnergy, uPhase, uDrift, uTime, uWind, uLmax;
+uniform float uAmp, uEnergy, uPhase, uDrift, uTime, uWind, uLmax;
 uniform vec2 uGdir, uAxis, uLight;
 uniform vec3 uC0, uC1, uC2, uC3, uC4, uDeep, uLightK;   // color calculated per vertex (cheaper than millions of fragments)
 
@@ -32,9 +31,7 @@ void main() {
               0.22 * sin(6.28318 * (3.2 * u - 2.0 * tm + 0.8 * position.z + 2.0 * ph));
   float d = WIND_AMP * uWind * aPetal.y * wv;           // aPetal.y = pow(u, 1.25), baked
   p += vec2(-uAxis.y, uAxis.x) * d * 0.6 - uAxis * (d * d / (2.0 * uLmax)) * 0.6;
-  float oa = iData2.y, ob = max(iData2.z, oa + 0.001);   // opens over the range [oa, ob]
-  float o = smoothstep(0.0, 1.0, clamp((uOpen - oa) / (ob - oa), 0.0, 1.0));
-  float sc = iData.y * mix(0.35, 1.0, o);
+  float sc = iData.y;
   float c = iRot.x, s = iRot.y;                         // cos/sin baked per instance
   vec2 q = vec2(p.x * iData.z, p.y);
   vec2 r = vec2(c * q.x - s * q.y, s * q.x + c * q.y) * sc;
@@ -54,10 +51,10 @@ void main() {
   col = mix(col, uDeep, uLightK.x * max(-vLight, 0.0));
   col = mix(col, vec3(1.0), uLightK.y * max(vLight, 0.0));
   col = mix(col, vec3(1.0), 0.25 * max(vCrest, 0.0));
-  float a = mix(0.3, 1.0, smoothstep(0.0, 0.3, vG)) * mix(0.4, 1.0, o) *
+  float a = mix(0.3, 1.0, smoothstep(0.0, 0.3, vG)) *
             (1.0 + 0.4 * uEnergy) * (1.0 - uLightK.z * vLight);
   vCol = vec4(col, a);
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(r + off.xy, off.z + d * 0.8 * sc + iData2.y * 25.0, 1.0);
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(r + off.xy, off.z + d * 0.8 * sc + iData.x, 1.0);
 }
 
 // ---------- FRAG (main petal) ----------

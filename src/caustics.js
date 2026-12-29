@@ -75,6 +75,7 @@ export function bakeCausticTile(renderer, size, phase) {
 
 // Create the caustic quad: return { caustics, cauU, cauRT }. cauU.uTime/uEnergy are shared with the flower uniforms.
 export function createCaustics({ renderer, scene, camera, U }) {
+  if (renderer.isWebGPURenderer) return renderer.createCaustics({ scene, camera, U });
   const cauRT = bakeCausticTile(renderer, 1024, 8.5);
   const cauU = { uDay: { value: 0 }, uTime: U.uTime, uEnergy: U.uEnergy,
                  uRes: { value: new THREE.Vector2(1, 1) }, uTex: { value: cauRT.texture } };

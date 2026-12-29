@@ -4,17 +4,17 @@
 
 // Native ES modules (no bundler — the entire directory is deployed as a static site). Vercel deploys the entire src/ directory.
 import { PALETTES, THEMES } from './src/palette.js';
-import { createCaustics } from './src/caustics.js';
+import { createCaustics } from './src/caustics.js?v=2';
 import { createDust } from './src/dust.js';
 import { initBreath } from './src/breath.js';
 import { createTitleMotion } from './src/title-motion.js';
+import { createWebGPURenderer } from './src/webgpu/renderer.js?v=4';
 
 const N = 120, M = 28;
-// Blooms FROM THE INSIDE OUT: the inner layer (short petals, s=0.30) opens first and finishes early (delayEnd 0.70);
-// the outer layer (long petals, s=0.47) starts only when open > 0.45 and continues to the end, so the flower opens from its center.
+const KEEP_BUFFER = /[?&]preserve=1/.test(location.search);
 const LAYERS = [
-  { n: 9, s: 0.47, off: 0, delay: 0.45, delayEnd: 1.00 },   // outer layer
-  { n: 9, s: 0.30, off: 20, delay: 0.00, delayEnd: 0.70 },  // inner layer
+  { n: 9, s: 0.47, off: 0, depth: 11.25 },  // outer layer
+  { n: 9, s: 0.30, off: 20, depth: 0 },     // inner layer
 ];
 // Y-up coordinates, origin (0,0) = flower center. The petal edge is an S-curve (cubic Bézier).
 const Q = [[40, 370], [160, 510], [310, 270], [470, 430]];
@@ -35,7 +35,7 @@ const FLOW = {
 // without changing the constants above; set to 1 to restore the original feel.
 const SCROLL_GAIN = 1.35;
 // P(-1) ≡ P1: the intro no longer has a separate pose. The flower starts exactly in the P1 state
-// (camera fit, spin at 2 rad, open = 1), then the P_TWEEN spring + P_SPIN lag bring it down to P0 —
+// (camera fit, spin at 2 rad), then the P_TWEEN spring + P_SPIN lag bring it down to P0 —
 // the same code path as scrolling back from the bottom to the top, so the two paths cannot diverge.
 // Idle background layer: waves flutter more slowly than before. Its weight fades while scrolling so the current dominates.
 const WIND = { amp: 46, period: 3.4, fadeOnScroll: 0.6 };
@@ -72,7 +72,7 @@ const GLSL_FLOW = `#define R0 ${FLOW.radius.toFixed(1)}\n#define FLOW_SCALE ${FL
 
 // ---------- Load GLSL shaders from shaders.glsl ----------
 async function loadShaders() {
-  const resp = await fetch('shaders.glsl');
+  const resp = await fetch('shaders.glsl?v=2');
   if (!resp.ok) throw new Error(`Failed to load shaders.glsl: ${resp.status}`);
   const all = await resp.text();
   // Split the file by "// ---------- KEY ----------" markers (the file combines 4 shaders)
@@ -139,7 +139,7 @@ function bakeGlowTexture(size) {
 // (bakeDustSprite / bakeCausticTile were moved to src/dust.js and src/caustics.js)
 
 // ---------- Create geometries ----------
-function createGeometries(shaders) {
+function createGeometries() {
   const pos = new Float32Array(N * M * 3); // z = stroke position within the petal (0..1)
   for (let i = 0; i < N; i++) {
     const t = i / (N - 1), s = 2 * t - 1;
@@ -172,17 +172,17 @@ function createGeometries(shaders) {
     for (let j = 0; j < L.n; j++) {
       const T = (L.off + j * 360 / L.n) * Math.PI / 180, mir = j % 2 ? -1 : 1;
       const eff = mir === 1 ? AXIS_ANG : Math.PI - AXIS_ANG;
-      const bud = Math.PI / 2 + (j - (L.n - 1) / 2) * 0.05 - eff;
-      let rot = T - eff;
-      rot = bud + Math.atan2(Math.sin(rot - bud), Math.cos(rot - bud));
-      inst.push({ rot, s: L.s, mir, seed: (j * 0.37 + li * 0.21) % 1, bud, delay: L.delay, delayEnd: L.delayEnd });
+      inst.push({ rot: T - eff, s: L.s, depth: L.depth, mir, seed: (j * 0.37 + li * 0.21) % 1 });
     }
   });
-  const d1 = new Float32Array(inst.length * 4), d2 = new Float32Array(inst.length * 3);
-  inst.forEach((p, k) => { d1.set([p.rot, p.s, p.mir, p.seed], k * 4); d2.set([p.bud, p.delay, p.delayEnd], k * 3); });
+  const d1 = new Float32Array(inst.length * 4), iRot = new Float32Array(inst.length * 4);
+  inst.forEach((p, k) => {
+    d1.set([p.depth, p.s, p.mir, p.seed], k * 4);
+    iRot.set([Math.cos(p.rot), Math.sin(p.rot), Math.pow(p.s, 1.6), Math.pow(p.s, 1.4)], k * 4);
+  });
   // Bake the static vertex shader terms into attributes (once, shared by lines/rim/fill):
   //   aPetal = (axial u, u^1.25); aBake = (rho, rho^1.6, rho^1.4) from the rest shape.
-  // iRot = rotation cos/sin + per-instance sc^1.6/sc^1.4 — baked for the current uOpen; setOpen() rebuilds it.
+  //   iRot = rotation cos/sin + per-instance scale^1.6/scale^1.4.
   const V = N * M;
   const aPetal = new Float32Array(V * 2), aBake = new Float32Array(V * 3);
   for (let k = 0; k < V; k++) {
@@ -194,25 +194,11 @@ function createGeometries(shaders) {
   }
   const aPetalAttr = new THREE.BufferAttribute(aPetal, 2);
   const aBakeAttr = new THREE.BufferAttribute(aBake, 3);
-  const iRot = new Float32Array(inst.length * 4);
   const iRotAttr = new THREE.InstancedBufferAttribute(iRot, 4);
-  const rebuildOpen = (open) => {
-    inst.forEach((p, k) => {
-      const a0 = p.delay, a1 = Math.max(a0 + 1e-3, p.delayEnd);   // open: [delay, delayEnd] -> 0..1
-      const o = open >= 1 ? 1 : smoothstep(0, 1, Math.max(0, Math.min(1, (open - a0) / (a1 - a0))));
-      const rot = p.bud + (p.rot - p.bud) * o;
-      const sc = p.s * (0.35 + 0.65 * o);
-      iRot[k * 4] = Math.cos(rot); iRot[k * 4 + 1] = Math.sin(rot);
-      iRot[k * 4 + 2] = Math.pow(sc, 1.6); iRot[k * 4 + 3] = Math.pow(sc, 1.4);
-    });
-    iRotAttr.needsUpdate = true;
-  };
-  rebuildOpen(1);
   const make = (idx) => {
     const g = new THREE.InstancedBufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    g.setAttribute('iData', new THREE.InstancedBufferAttribute(d1, 4));   // rotation angle, scale, mirror, seed
-    g.setAttribute('iData2', new THREE.InstancedBufferAttribute(d2, 3));  // bud angle, bloom start delay, bloom end delay
+    g.setAttribute('iData', new THREE.InstancedBufferAttribute(d1, 4));   // depth, scale, mirror, seed
     g.setAttribute('aPetal', aPetalAttr);                                 // static attribute sharing the GPU buffer
     g.setAttribute('aBake', aBakeAttr);
     g.setAttribute('iRot', iRotAttr);
@@ -242,7 +228,7 @@ function createGeometries(shaders) {
     up.push(q);
   }
   const hull = lo.slice(0, -1).concat(up.slice(0, -1));
-  return { lines: make(lineIdx), rim: make(rimIdx), fill: make(fillIdx), count: inst.length, pos, ax, lmax, hull, rebuildOpen };
+  return { lines: make(lineIdx), rim: make(rimIdx), fill: make(fillIdx), count: inst.length, pos, ax, lmax, hull };
 }
 
 // ---------- Camera input ----------
@@ -251,7 +237,7 @@ function trackPointer(bounds, signal) {
   const reset = () => { state.x = state.y = 0; state.lastMove = 0; };
   addEventListener('pointermove', (e) => {
     if (e.pointerType !== 'mouse') return;
-    const r = bounds.getBoundingClientRect();
+    const r = bounds().getBoundingClientRect();
     state.x = (e.clientX - r.left) / r.width - 0.5;
     state.y = (e.clientY - r.top) / r.height - 0.5;
     state.lastMove = performance.now();
@@ -308,11 +294,9 @@ function trackPointer(bounds, signal) {
 }
 
 // ---------- Main scene init ----------
-async function initScene(shaders) {
-  const keepBuffer = /[?&]preserve=1/.test(location.search);   // enable only when capturing the canvas with toDataURL
-  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: keepBuffer });
-  // Disable preserveDrawingBuffer by default to avoid copying the backbuffer every frame (improves FPS);
-  // browser/Playwright screenshots still work normally.
+async function initScene(shaders, renderer) {
+  renderer ??= new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: KEEP_BUFFER });
+  // Preserve the canvas buffer only for explicit captures; normal browser screenshots do not need it.
   // Limit pixel ratio by the fill-rate budget: 2K@2x (5120×2880) drops to ~45–60 FPS,
   // while 2K@1.25x (3200×1800) still reaches 120 FPS with almost no visible difference for the soft flower.
   const PR_BUDGET = 5.8e6;                            // ~5.8 million canvas pixels to maintain 120 FPS
@@ -365,24 +349,17 @@ async function initScene(shaders) {
   addEventListener('scroll', onScroll, { passive: true });
   const col = (h) => ({ value: new THREE.Color(h) });
   const U = {
-    uOpen: { value: 1 }, uAmp: { value: FLOW.amp }, uEnergy: { value: 0 }, uPhase: { value: 0 }, uDrift: { value: 0 },
+    uAmp: { value: FLOW.amp }, uEnergy: { value: 0 }, uPhase: { value: 0 }, uDrift: { value: 0 },
     uTime: { value: 0 }, uWind: { value: 1 }, uLmax: { value: G.lmax }, uAxis: { value: new THREE.Vector2(G.ax[0], G.ax[1]) },
     uGdir: { value: new THREE.Vector2(320, 410).normalize() },
     uLight: { value: new THREE.Vector2(Math.cos(LIGHT.angle * Math.PI / 180), Math.sin(LIGHT.angle * Math.PI / 180)) },
     uLightK: { value: new THREE.Vector3(LIGHT.tone, LIGHT.hi, LIGHT.alpha) },
     uC0: col(PAL.ramp[0]), uC1: col(PAL.ramp[1]), uC2: col(PAL.ramp[2]), uC3: col(PAL.ramp[3]), uC4: col(PAL.ramp[4]), uDeep: col(PAL.deep),
   };
-  G.rebuildOpen(1);                                   // flower already open on the first frame: P(-1) ≡ P1
-  // Only rebake iRot when openness actually changes (setOpen/debug): during normal operation it is constant,
-  // so do not upload the attribute every frame (avoiding unnecessary CPU/GPU work and stutter).
-  let bakedOpen = 1;
-  const bakeOpen = (v, force = false) => {
-    if (!force && Math.abs(v - bakedOpen) < 5e-4) return;
-    bakedOpen = v; U.uOpen.value = v; G.rebuildOpen(v);
-  };
   const mat = (alpha) => new THREE.ShaderMaterial({
     uniforms: Object.assign({ uAlpha: { value: alpha } }, U),
-    vertexShader: shaders.VERT, fragmentShader: shaders.FRAG, transparent: true, depthWrite: false, depthTest: false,
+    ...(shaders && { vertexShader: shaders.VERT, fragmentShader: shaders.FRAG }),
+    transparent: true, depthWrite: false, depthTest: false,
   });
   const group = new THREE.Group(); scene.add(group);
   const glowTex = bakeGlowTexture(256);              // center glow masks baked once (halo/mid/core/streak)
@@ -391,9 +368,10 @@ async function initScene(shaders) {
                   uCore: col(PAL.glow.core), uStreak: col(PAL.glow.streak) };
   const glow = new THREE.Mesh(new THREE.PlaneGeometry(700, 700), new THREE.ShaderMaterial({
     uniforms: glowU,
-    vertexShader: shaders.GLOW_VERT, fragmentShader: shaders.GLOW_FRAG, transparent: true, depthWrite: false, depthTest: false }));
+    ...(shaders && { vertexShader: shaders.GLOW_VERT, fragmentShader: shaders.GLOW_FRAG }),
+    transparent: true, depthWrite: false, depthTest: false }));
   glow.renderOrder = 0; group.add(glow);
-  const { caustics, cauU, cauRT } = createCaustics({ renderer, scene, camera, U });
+  let { caustics, cauU, cauRT } = createCaustics({ renderer, scene, camera, U });
   // Section palettes pre-parsed into THREE.Color (no allocations in the loop)
   const TH = THEMES.map((t) => ({
     ramp: t.ramp.map((h) => new THREE.Color(h)),
@@ -481,7 +459,7 @@ async function initScene(shaders) {
   addEventListener('resize', fit, { signal }); fit();
   if (window.visualViewport) visualViewport.addEventListener('resize', fit, { signal });  // iOS: address bar expands and contracts
   // DELIBERATELY ignore prefers-reduced-motion: this is an art site and motion is the content.
-  const pointer = trackPointer(renderer.domElement, signal);
+  const pointer = trackPointer(() => renderer.domElement, signal);
 
   // Scroll -> signed impulse. ScrollTrigger only reports velocity; smoothing and the spring are in the loop below.
   let kick = 0, trigger = null;
@@ -550,7 +528,6 @@ async function initScene(shaders) {
   const begin = () => {
     if (begun) return;
     begun = true;
-    document.documentElement.dataset.cursorBackground = 'click';
     scrollBlend = 1; scrollVel = 0; spinProg = 1;        // lock in the exact P1 state at reveal
     arrWall = performance.now();
     arrRec = true; arrI = 0; arrCount = 0; arrMaxMs = 0; arrMaxAt = 0;   // measure landing frame times separately
@@ -613,7 +590,7 @@ async function initScene(shaders) {
       frames: ft.n, fps: ft.fps, avg: ft.avg, p50: ft.p50, p95: ft.p95, p99: ft.p99, max: ft.max,
       jank: ft.jank, drop: ft.drop,
       arrivalFt: { ...arrt, maxAt: arrMaxAt },            // maxAt: when the worst frame occurred (ms since reveal)
-      arrival: { begun, arrived, spin: +spinProg.toFixed(3), open: +U.uOpen.value.toFixed(3) },
+      arrival: { begun, arrived, spin: +spinProg.toFixed(3) },
       scroll: { y: Math.round(scrollY), max: Math.round(scrollMax), blend: +scrollBlend.toFixed(3) },
       vp: { w: innerWidth, h: innerHeight, dpr: devicePixelRatio },
       ...(full ? {
@@ -629,7 +606,29 @@ async function initScene(shaders) {
     document.body.appendChild(d);
     return d;
   })() : null;
-  renderer.setAnimationLoop(() => {
+  let fpsHud, fpsStart = 0, fpsFrames = 0;
+  const showFPS = (visible = true) => {
+    if (!visible) {
+      fpsHud?.remove();
+      fpsHud = undefined;
+      fpsStart = fpsFrames = 0;
+      return;
+    }
+    if (fpsHud) return;
+    fpsHud = document.createElement('output');
+    fpsHud.id = 'fps-hud';
+    fpsHud.setAttribute('aria-hidden', 'true');
+    fpsHud.style.cssText = 'position:fixed;top:12px;right:12px;z-index:12;padding:5px 8px;border-radius:6px;pointer-events:none;font:500 12px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;color:#8ff;background:rgba(8,10,20,.72)';
+    fpsHud.textContent = '— FPS';
+    document.body.appendChild(fpsHud);
+  };
+  const resetFPS = () => {
+    fpsStart = fpsFrames = 0;
+    if (fpsHud) fpsHud.textContent = '— FPS';
+  };
+  document.addEventListener('visibilitychange', resetFPS, { signal });
+  if (new URLSearchParams(location.search).get('fps') === '1') showFPS();
+  const renderFrame = () => {
     const nowMs = performance.now();
     if (ftLast) ftPush(nowMs - ftLast);              // actual frame time (not clamped like simulation dt)
     ftLast = nowMs;
@@ -785,26 +784,66 @@ async function initScene(shaders) {
     camera.lookAt(cameraTarget);
     renderer.render(scene, camera);
     if (!firstFrame) { firstFrame = true; firstFrameResolve(); }   // first frame drawn -> loader may close
+    if (fpsHud) {
+      if (!fpsStart) fpsStart = nowMs;
+      else fpsFrames++;
+      const elapsed = nowMs - fpsStart;
+      if (elapsed >= 1000) {
+        fpsHud.textContent = `${(fpsFrames * 1000 / elapsed).toFixed(1)} FPS`;
+        fpsStart = nowMs;
+        fpsFrames = 0;
+      }
+    }
     if (hud && nowMs - hudLast > 400) {
       hudLast = nowMs;
       const s = stats(false);                          // lightweight version: no layout reads -> HUD does not cause jank
       hud.textContent = `fps ${s.fps}  ft ${s.avg}  p95 ${s.p95}  p99 ${s.p99}  max ${s.max}  jank ${(s.jank * 100).toFixed(0)}%\n`
         + `arrival ft p95 ${s.arrivalFt.p95}  max ${s.arrivalFt.max}@${(s.arrivalFt.maxAt / 1000).toFixed(1)}s  n ${s.arrivalFt.n}\n`
-        + `arrival begun ${s.arrival.begun ? 'y' : 'n'} settled ${s.arrival.arrived ? 'y' : 'n'} spin ${s.arrival.spin} open ${s.arrival.open}\n`
+        + `arrival begun ${s.arrival.begun ? 'y' : 'n'} settled ${s.arrival.arrived ? 'y' : 'n'} spin ${s.arrival.spin}\n`
         + `scroll ${s.scroll.y}/${s.scroll.max}  blend ${s.scroll.blend}  ${s.vp.w}x${s.vp.h}`;
     }
-  });
+  };
+  renderer.setAnimationLoop(renderFrame);
+  let sceneDisposed = false;
   const dispose = () => {
-    delete document.documentElement.dataset.cursorBackground;
+    sceneDisposed = true;
     ac.abort(); trigger?.kill(); renderer.setAnimationLoop(null);
+    showFPS(false);
     titleMotion?.dispose();
     group.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); });
     dust.geometry.dispose(); foregroundDust.geometry.dispose(); dust.material.dispose(); // Shared material.
     glowTex.dispose(); dustSprite.dispose(); cauRT.dispose();   // texture/RT bake
     renderer.dispose(); renderer.domElement.remove();
   };
+  async function recoverWebGL() {
+    const fallbackShaders = await loadShaders();
+    if (sceneDisposed) return;
+    const previous = renderer;
+    const oldCanvas = previous.domElement;
+    const fallback = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: KEEP_BUFFER });
+    fallback.domElement.style.opacity = oldCanvas.style.opacity;
+    for (const object of group.children) {
+      const material = object.material;
+      if (!material?.uniforms) continue;
+      if (material.uniforms.uGlowTex) {
+        material.vertexShader = fallbackShaders.GLOW_VERT;
+        material.fragmentShader = fallbackShaders.GLOW_FRAG;
+      } else {
+        material.vertexShader = fallbackShaders.VERT;
+        material.fragmentShader = fallbackShaders.FRAG;
+      }
+      material.needsUpdate = true;
+    }
+    previous.dispose();
+    renderer = fallback;
+    ({ caustics, cauU, cauRT } = createCaustics({ renderer, scene, camera, U }));
+    oldCanvas.replaceWith(renderer.domElement);
+    fit();
+    Object.assign(window.flower, { renderer, cauU, cauRT });
+    renderer.setAnimationLoop(renderFrame);
+  }
   window.flower = { U, glowU, dustU, cauU, renderer, cauRT, glowTex, dustSprite, camera, group, p0Look,
-    setOpen: (v) => bakeOpen(v, true), dispose,
+    dispose, showFPS,
     // Debug palette: apply ONE palette to all themes (compare flower colors in the same layout).
     // flower.setPalette({ ramp:[5], deep, glow:{halo,mid,core,streak}, tone, toneA, paper })
     setPalette: (p) => {
@@ -828,7 +867,12 @@ async function initScene(shaders) {
     ndcBounds,
     // Debug (keep): frame time + element positions + landing/scroll state
     stats,
-    getState: () => ({ s: +scrollBlend.toFixed(3), theme: +themeCur.toFixed(2), cam: camera.position.toArray().map(v => +v.toFixed(1)), fov: camera.fov, rot: [group.rotation.x, group.rotation.y, group.rotation.z].map(v => +v.toFixed(3)), spin: +spinProg.toFixed(3), open: +U.uOpen.value.toFixed(3), begun, arrived }) };
+    getState: () => ({ s: +scrollBlend.toFixed(3), theme: +themeCur.toFixed(2), cam: camera.position.toArray().map(v => +v.toFixed(1)), fov: camera.fov, rot: [group.rotation.x, group.rotation.y, group.rotation.z].map(v => +v.toFixed(3)), spin: +spinProg.toFixed(3), begun, arrived }) };
+  if (renderer.isWebGPURenderer) renderer.onDeviceLost(info => {
+    resetFPS();
+    console.warn('WebGPU device lost; switching to WebGL.', info.message);
+    recoverWebGL().catch(error => console.error('WebGL recovery failed:', error));
+  });
   return { ready, begin, measure: measureLayout };
 }
 
@@ -845,9 +889,10 @@ async function initScene(shaders) {
   let app = null;
   try {
     prog(52);                                        // 4 CDN scripts have executed, main.js starts
-    const shaders = await loadShaders();
-    prog(72);                                        // shaders.glsl loaded
-    app = await initScene(shaders);
+    const renderer = await createWebGPURenderer({ preserveDrawingBuffer: KEEP_BUFFER });
+    const shaders = renderer ? null : await loadShaders();
+    prog(72);                                        // renderer and fallback shaders ready
+    app = await initScene(shaders, renderer);
     prog(90);                                        // scene built: baking complete, textures ready
     await Promise.all([
       withTimeout(app.ready, 4000),                  // first frame drawn

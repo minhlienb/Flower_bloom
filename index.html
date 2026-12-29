@@ -1,8 +1,8 @@
 <!DOCTYPE html>
 <!--
   Minh Liên — 3D web / frontend engineer portfolio.
-  Hand-written Three.js r128 + custom vertex/fragment GLSL: 18 instanced petals,
-  115,670 triangles, 5 draw calls per frame, all motion driven by scroll.
+  Three.js r128 scene graph with custom WGSL shaders on WebGPU and a GLSL/WebGL fallback:
+  18 instanced petals, 115,670 triangles, all motion driven by scroll.
   Source licence: PolyForm Noncommercial 1.0.0 — commercial use requires permission.
   See LICENSE and THIRD-PARTY-NOTICES.md in the repository.
   Third-party: three.js (MIT) · GSAP + ScrollTrigger (GreenSock Standard License)
@@ -14,7 +14,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="author" content="Bùi Minh Liên">
-  <meta name="description" content="Creative Developer, AI-assisted frontend — real-time 3D on the web, measured before decided. Ho Chi Minh City, relocating.">
+  <meta name="description" content="Freelance creative developer building expressive web experiences through code, motion, and real-time 3D. Available remotely.">
   <meta name="license" content="PolyForm Noncommercial 1.0.0">
   <link rel="license" href="LICENSE">
   <title>Minh Liên — Creative Developer</title>
@@ -34,7 +34,7 @@
       var h = 'font:600 18px/1.5 Georgia,serif;color:#8fb4ff;letter-spacing:.02em';
       var b = 'font:12px/1.7 ui-monospace,SFMono-Regular,Menlo,monospace;color:#9aa7c7';
       console.log('%cFleur — a 3D web study, by Minh Liên', h);
-      console.log('%cThree.js r128 · custom GLSL · 18 instanced petals · 5 draw calls per frame · every number measured, not guessed\n'
+      console.log('%cThree.js r128 · WebGPU/WGSL · WebGL fallback · 18 instanced petals\n'
         + 'Source © 2026 Bùi Minh Liên — PolyForm Noncommercial 1.0.0 · no commercial use without permission\n'
         + 'Third-party: three.js MIT · GSAP + ScrollTrigger GreenSock Standard License · Lenis MIT · fonts SIL OFL 1.1\n'
         + 'minhlien2077@gmail.com · github.com/minhlienb', b);
@@ -127,8 +127,8 @@
     <section class="sec">
       <p class="secno">01</p>
       <h2 class="sectitle">Minh Liên</h2>
-      <blockquote class="verse">Creative Developer, AI-assisted frontend —<br>real-time 3D on the web, measured before decided
-        <cite>Bùi Minh Liên — Creative Developer · Đà Lạt → Ho Chi Minh City (relocating)</cite>
+      <blockquote class="verse">I build expressive web experiences<br>through code, motion, and real-time 3D.
+        <cite>Bùi Minh Liên — Freelance Creative Developer · Remote</cite>
       </blockquote>
       <p class="scroll-hint">Scroll to explore <span aria-hidden="true">↓</span></p>
     </section>
@@ -137,7 +137,7 @@
       <h2 class="sectitle">About</h2>
       <blockquote class="verse">I'm a software engineer with nearly 2 years of experience building web applications for Japanese clients.<br><br>
         I've been exploring creative coding since university, with a particular interest in expressive CSS, motion graphics, and interactive 3D.
-        <cite>Cloud Nine Solutions · 2025 — now · B.Eng. Software Engineering, Dalat University</cite>
+        <cite>Cloud Nine Solutions · B.Eng. Software Engineering, Dalat University</cite>
       </blockquote>
     </section>
     <section class="sec">
@@ -153,7 +153,7 @@
       <h2 class="sectitle">Craft</h2>
       <blockquote class="verse">This portfolio is an experiment in creative coding, combining expressive typography, scroll-driven motion, and a procedurally rendered flower.<br><br>
         Built with 18 instanced petals, custom shaders, and spring physics.
-        <cite>Three.js · GLSL · GSAP · WebGL</cite>
+        <cite>Three.js · WebGPU · WGSL · GSAP</cite>
       </blockquote>
     </section>
     <section class="sec">
@@ -200,7 +200,7 @@
     <section class="sec">
       <p class="secno">07</p>
       <h2 class="sectitle">Contact</h2>
-      <blockquote class="verse">Open to frontend and 3D web teams — Ho Chi Minh City, relocating.<br>
+      <blockquote class="verse">Available for freelance frontend and 3D web projects, working remotely.<br>
         <a class="contact-email" href="mailto:minhlien2077@gmail.com">minhlien2077@gmail.com</a>
         <cite>github.com/minhlienb · <a href="https://www.linkedin.com/in/minhlien/">LinkedIn</a></cite>
       </blockquote>
@@ -221,7 +221,7 @@
   <script src="lib/ScrollTrigger.min.js?v=3.15.0"></script>
   <script src="lib/lenis.min.js"></script>
   <script src="lib/mouse-follower.min.js"></script>
-  <script type="module" src="src/cursor.js?v=6"></script>
-  <script type="module" src="main.js?v=4"></script>
+  <script type="module" src="src/cursor.js?v=7"></script>
+  <script type="module" src="main.js?v=12"></script>
 </body>
 </html>

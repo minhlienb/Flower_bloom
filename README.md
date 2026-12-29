@@ -1,18 +1,18 @@
 # Fleur — Real-time 3D Web Portfolio
 
-**Minh Liên** — 3D web / frontend engineer · Đà Lạt, Vietnam
+**Minh Liên** — Freelance Creative Developer · Remote
 
 **Live: <https://minhlienb.vercel.app>**
 
-A single-page portfolio: an 18-petal flower built with Three.js and custom GLSL shaders, all motion driven by scroll, every number measured on device — not guessed.
-Built with an AI-first workflow: the direction, the decisions and every number are human-owned.
+A single-page portfolio: an 18-petal flower built with Three.js and custom WebGPU/WGSL shaders, with a WebGL/GLSL fallback and scroll-driven motion.
 
 ## Measured highlights
 
-- 18 instanced petals · 60,462 line segments · **5 draw calls per frame** (Three.js r128, custom vertex/fragment shaders)
+- 18 instanced petals · 60,462 line segments · Three.js r128 scene graph with custom vertex/fragment shaders
 - Spring-physics motion; per-section color transitions via two compositing-only DOM layers — no repaint
+- Compact FPS display: `?fps=1`, or toggle it in the console with `flower.showFPS()` / `flower.showFPS(false)`
 - Built-in HUD: live fps / p95 / p99 frame-time — open [`?stats=1`](https://minhlienb.vercel.app/?stats=1) to see the measurements
-- Static deploy, no build step: 23 files, ~0.5 MB brotli on the Vercel edge
+- Static deploy, no build step
 
 ## Explore
 

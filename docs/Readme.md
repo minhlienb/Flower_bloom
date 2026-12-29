@@ -2,11 +2,12 @@
 
 Portfolio một trang cho frontend/3D web: một bông hoa Three.js chạy theo scroll, dùng chính nó làm
 case study kỹ thuật. **7 section**: Hero · About · Work · Craft · Stack · Projects · Contact.
+Renderer dùng WebGPU/WGSL khi trình duyệt hỗ trợ; nếu không có adapter hoặc thiết bị GPU bị mất, dùng WebGL/GLSL.
 
 Ở **Projects**, rê chuột hoặc đưa bàn phím đến Breath để mở khung tương tác; nhấp hoặc chạm để giữ khung mở.
 Chọn Box, Equal hoặc Pursed lip để đổi nhịp, nhấn Pause để tạm dừng. Chọn Close hoặc nhấn Esc để đóng khung.
 Trên desktop, cursor mũi tên chạy theo đường cong tới cạnh gần nhất của vùng tương tác rồi quay về.
-Breath hiện “Open”; các thao tác click khác, kể cả đổi bảng màu hoa, hiện “Click”.
+Breath hiện “Open”; các vùng tương tác khác không hiện nhãn chữ.
 Khi trỏ vào vùng tương tác hoặc nhấn chuột, cursor theo vị trí thực; reduced motion dùng con trỏ hệ thống.
 Debug: thêm `?cursorDebug=1` hoặc gọi `window.cursorDebug.enable()` / `.disable()`; khung magenta là vùng mục tiêu,
 chấm là anchor. `window.cursorDebug.state()` trả vị trí cursor, chuột, anchor và vùng mục tiêu.
@@ -55,9 +56,10 @@ cuộn trong thẻ iOS Safari và momentum sau khi buông — tránh dừng đ�
 ## Kiểm thử
 
 - `/` — trang chính. Trạng thái tween/spin/màu/độ lật trắng đọc từ console:
-  `window.flower.getState()` → `{ s, theme, cam, fov, rot, spin, open, begun, arrived }` (s>1 = lò xo quá đà;
+  `window.flower.getState()` → `{ s, theme, cam, fov, rot, spin, begun, arrived }` (s>1 = lò xo quá đà;
   `theme` = tiến trình màu 0…6 theo section;
   `arrived: true` = lò xo P1→P0 đã lắng hẳn).
+- `?fps=1` hiện FPS gọn; trong console dùng `flower.showFPS()` để bật và `flower.showFPS(false)` để tắt.
 - `window.flower.setPalette({ ramp:[5 hex], deep, glow:{halo,mid,core,streak}, tone, toneA, paper })` —
   áp **một** bảng màu cho mọi theme (so màu trên cùng bố cục); bỏ qua field nào không truyền.
 - `debug/petal/` — soi một cánh, dáng cố định (dùng chung `shaders.glsl`).
