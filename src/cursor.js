@@ -40,12 +40,31 @@ guideLayer.setAttribute('hidden', '');
 const guidePath = document.createElementNS(ns, 'path');
 guidePath.setAttribute('pathLength', '1');
 guidePath.setAttribute('stroke-dasharray', '1 1');
+// The guide is a single curve in pointer-local coordinates, rotated towards the target.
+guidePath.setAttribute('d', 'M0 0 C32 84 88 0 140 0');
 const petalArrow = 'M4 3 C18 8 23 21 40 25 C47 29 29 29 24 34 C17 41 20 49 13 44 C5 36 12 17 4 3 Z';
 guideLayer.append(guidePath);
 const pool = [];
-const TRAIL_LIFE = 650, GUIDE_OUT = 1000, GUIDE_HOLD = 200, GUIDE_BACK = 900;
-let previousX, previousY, midX, midY, frame, guideTarget, guideStarted, guided = false, pressed = false;
+const TRAIL_LIFE = 650, GUIDE_OUT = 1000, GUIDE_HOLD = 200;
+let previousX, previousY, midX, midY, frame, guideTarget, guideStarted = 0, guided = false, pressed = false;
+let guideTime = 0, pathLength, targetHeading;
 let debugLayer, debugBox, debugPoint;
+const reach = { value: 0, velocity: 0 };
+const heading = { value: 0, velocity: 0 };
+const rotation = { value: 0, velocity: 0 };
+
+// Exact critically damped step. Retargeting preserves both position and velocity.
+function follow(state, goal, rate, dt) {
+  const offset = state.value - goal;
+  const slope = state.velocity + rate * offset;
+  const decay = Math.exp(-rate * dt);
+  state.value = goal + (offset + slope * dt) * decay;
+  state.velocity = (state.velocity - rate * slope * dt) * decay;
+}
+
+function nearestAngle(current, goal) {
+  return goal + 360 * Math.round((current - goal) / 360);
+}
 
 function anchorX(box) {
   return Math.max(box.left, Math.min(x, box.right));
@@ -84,59 +103,62 @@ function placeCursor(px, py, angle = 0) {
 }
 
 function stopGuide() {
-  guideStarted = 0;
-  guided = false;
+  guideTime = guideStarted = 0;
+  reach.value = reach.velocity = 0;
+  heading.velocity = 0;
+  rotation.value = rotation.velocity = 0;
   guideLayer.setAttribute('hidden', '');
-  if (follower) placeCursor(x, y);
+  placeCursor(x, y);
 }
 
 function drawGuide(now) {
-  if (!guideTarget || pressed || guided) return false;
-
-  const box = guideTarget.getBoundingClientRect();
-  const tx = anchorX(box), ty = anchorY(box);
-  updateDebug(box, tx, ty);
-  const dx = tx - x, dy = ty - y;
-  const distance = Math.hypot(dx, dy);
-  if (distance < 52) {
+  if (pressed) return false;
+  let goal = 0;
+  const dt = guideTime ? Math.min(.05, (now - guideTime) / 1000) : 1 / 60;
+  if (guideTarget && !guided) {
+    const box = guideTarget.getBoundingClientRect();
+    const tx = anchorX(box), ty = anchorY(box);
+    updateDebug(box, tx, ty);
+    const dx = tx - x, dy = ty - y;
+    const distance = Math.hypot(dx, dy);
+    if (distance < 52) {
+      guideStarted = 0;
+    } else {
+      if (!guideStarted) guideStarted = now;
+      guided = now - guideStarted >= GUIDE_OUT + GUIDE_HOLD;
+      if (!guided) {
+        goal = Math.min(1, (distance - 12) / 140);
+        const angle = Math.atan2(dy, dx) * 180 / Math.PI;
+        if (!guideTime) heading.value = angle;
+        targetHeading = nearestAngle(heading.value, angle);
+      }
+    }
+  }
+  if (!goal && !guideTime) return false;
+  guideTime = now;
+  follow(heading, targetHeading, 14, dt);
+  follow(reach, goal, !goal && !guided ? 18 : 10, dt);
+  if (!goal && reach.value < .001) {
     stopGuide();
     return false;
   }
 
-  if (!guideStarted) guideStarted = now;
-  const elapsed = now - guideStarted;
-  if (elapsed >= GUIDE_OUT + GUIDE_HOLD + GUIDE_BACK) {
-    guided = true;
-    guideLayer.setAttribute('hidden', '');
-    placeCursor(x, y);
-    return false;
-  }
-
-  const ux = dx / distance, uy = dy / distance;
-  const length = Math.min(140, distance - 12);
-  const ex = x + ux * length, ey = y + uy * length;
-  const bend = Math.min(28, length * .28);
-  guidePath.setAttribute('d', `M${x} ${y} C${x + ux * length * .3 - uy * bend} ${y + uy * length * .3 + ux * bend} ${ex - ux * length * .3} ${ey - uy * length * .3} ${ex} ${ey}`);
   guideLayer.removeAttribute('hidden');
-
-  const out = Math.min(1, elapsed / GUIDE_OUT);
-  const back = Math.max(0, (elapsed - GUIDE_OUT - GUIDE_HOLD) / GUIDE_BACK);
-  const drawn = elapsed < GUIDE_OUT ? 1 - (1 - out) ** 3 : 1 - back * back * (3 - 2 * back);
-  guidePath.style.strokeDashoffset = 1 - drawn;
-  const total = guidePath.getTotalLength();
-  const at = total * drawn;
+  guidePath.setAttribute('transform', `translate(${x} ${y}) rotate(${heading.value})`);
+  guidePath.style.strokeDashoffset = 1 - reach.value;
+  pathLength ??= guidePath.getTotalLength();
+  const at = pathLength * reach.value;
   const point = guidePath.getPointAtLength(at);
-  const near = guidePath.getPointAtLength(at >= total - 1 ? Math.max(0, at - 1) : at + 1);
-  const angle = at >= total - 1
+  const near = guidePath.getPointAtLength(at >= pathLength - 1 ? at - 1 : at + 1);
+  const tangent = at >= pathLength - 1
     ? Math.atan2(point.y - near.y, point.x - near.x)
     : Math.atan2(near.y - point.y, near.x - point.x);
-  const turn = Math.min(1, back * 5);
-  let rotation = angle * 180 / Math.PI + 132 + 180 * turn * turn * (3 - 2 * turn);
-  if (back > .82) {
-    const settle = (back - .82) / .18;
-    rotation += (Math.round(rotation / 360) * 360 - rotation) * settle * settle * (3 - 2 * settle);
-  }
-  placeCursor(point.x, point.y, rotation);
+  const facing = heading.value + tangent * 180 / Math.PI + 132 + (goal ? 0 : 180);
+  follow(rotation, nearestAngle(rotation.value, !goal && reach.value < .12 ? 0 : facing), 26, dt);
+
+  const radians = heading.value * Math.PI / 180;
+  const c = Math.cos(radians), s = Math.sin(radians);
+  placeCursor(x + c * point.x - s * point.y, y + s * point.x + c * point.y, rotation.value);
   return true;
 }
 
@@ -202,8 +224,9 @@ function selectGuide() {
     }
   }
   if (chosen !== guideTarget) {
-    stopGuide();
     guideTarget = chosen;
+    guideStarted = 0;
+    guided = false;
   }
   updateDebug();
 }
@@ -222,10 +245,9 @@ function reset() {
   frame = 0;
   trail.replaceChildren();
   trail.remove();
-  guideLayer.setAttribute('hidden', '');
+  stopGuide();
   guideLayer.remove();
   guideTarget = null;
-  guideStarted = 0;
   guided = pressed = false;
   clearTimeout(follower.visibleInt);
   follower.destroy();
@@ -258,11 +280,11 @@ window.addEventListener('pointermove', event => {
   }
   selectGuide();
   updateLabel(event.target);
-  if (guided && guideTarget && !pressed) {
+  if (guided && guideTarget && !guideTime && !pressed) {
     guideStarted = 0;
     guided = false;
   }
-  if (pressed || !guideTarget) placeCursor(x, y);
+  if (pressed || !guideTime) placeCursor(x, y);
   queueFrame();
 });
 window.addEventListener('pointerdown', event => {
@@ -273,6 +295,7 @@ window.addEventListener('pointerdown', event => {
   lastMove = performance.now();
   if (follower) {
     stopGuide();
+    guided = false;
     selectGuide();
     queueFrame();
   }
@@ -295,7 +318,7 @@ function refreshCursor() {
     lastMove = performance.now();
     selectGuide();
     updateLabel(document.elementFromPoint(x, y));
-    if (pressed || !guideTarget) placeCursor(x, y);
+    if (pressed || !guideTime) placeCursor(x, y);
     queueFrame();
   }
 }
