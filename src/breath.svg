@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-200 -200 400 400" fill="none" stroke="white">
+  <defs>
+    <path id="loop" d="M-196 0C-196-97-86-165 12-165S196-80 196 0 60 116-12 116-196 97-196 0Z"/>
+    <g id="pair"><use href="#loop"/><use href="#loop" transform="rotate(2)"/></g>
+    <g id="four"><use href="#pair"/><use href="#pair" transform="rotate(4)"/></g>
+    <g id="eight"><use href="#four"/><use href="#four" transform="rotate(8)"/></g>
+    <g id="arc"><use href="#eight"/><use href="#eight" transform="rotate(16)"/></g>
+  </defs>
+  <g stroke-width=".8">
+    <use href="#arc" transform="rotate(-72)"/>
+    <use href="#arc" transform="rotate(-40)"/>
+    <use href="#arc" transform="rotate(-8)"/>
+    <use href="#arc" transform="rotate(24)"/>
+    <use href="#arc" transform="rotate(56)"/>
+  </g>
+  <circle r="199" stroke-width=".6" opacity=".55"/>
+</svg>

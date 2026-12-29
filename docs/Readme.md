@@ -1,12 +1,20 @@
 # ThreeJS — portfolio 3D (hoa chìm trong nước)
 
 Portfolio một trang cho frontend/3D web: một bông hoa Three.js chạy theo scroll, dùng chính nó làm
-case study kỹ thuật. **6 section**: Hero · About · Work · Craft · Stack · Contact.
+case study kỹ thuật. **7 section**: Hero · About · Work · Craft · Stack · Projects · Contact.
+
+Ở **Projects**, rê chuột hoặc đưa bàn phím đến Breath để mở khung tương tác; nhấp hoặc chạm để giữ khung mở.
+Chọn Box, Equal hoặc Pursed lip để đổi nhịp, nhấn Pause để tạm dừng. Chọn Close hoặc nhấn Esc để đóng khung.
+Trên desktop, cursor mũi tên chạy theo đường cong tới cạnh gần nhất của vùng tương tác rồi quay về.
+Breath hiện “Open”; các thao tác click khác, kể cả đổi bảng màu hoa, hiện “Click”.
+Khi trỏ vào vùng tương tác hoặc nhấn chuột, cursor theo vị trí thực; reduced motion dùng con trỏ hệ thống.
+Debug: thêm `?cursorDebug=1` hoặc gọi `window.cursorDebug.enable()` / `.disable()`; khung magenta là vùng mục tiêu,
+chấm là anchor. `window.cursorDebug.state()` trả vị trí cursor, chuột, anchor và vùng mục tiêu.
 
 Chuyển động: P0 (cận cảnh) → P1 (toàn cảnh, lò xo "nặng"), spin 2 rad theo quán tính.
-Màu: mỗi section một bảng màu (`THEMES` trong `main.js`) — 01 mực tím, 02 Plum-Rose, 03 Charcoal-Bone,
-04 Forest-Lime, 05 Ink-Ice `#0051ff`, 06 giấy sáng (caustic xanh); nội suy liên tục theo tiến trình scroll.
-Nền giấy ở 06 dùng caustic màu cứng `#0051ff`, nên ramp ở đó phải lệch hue so với xanh — bảng màu xanh
+Màu: mỗi section một bảng màu (`THEMES` trong `src/palette.js`) — 01 mực tím, 02 Plum-Rose, 03 Charcoal-Bone,
+04 Forest-Lime, 05 Ink-Ice `#0051ff`, 06 xanh ngọc đậm của Breath, 07 giấy sáng; nội suy liên tục theo tiến trình scroll.
+Nền giấy ở 07 dùng caustic màu cứng `#0051ff`, nên ramp ở đó phải lệch hue so với xanh — bảng màu xanh
 trùng nền sẽ mất hút (xem `debug/sections6.png`). Sắc nền đổi bằng 2 lớp
 `.tone` cross-fade (chỉ ghi `opacity`, không repaint). Chữ màu sáng suốt trang; khi nền đã sáng
 (`paper > 0.45`) `--ink` đổi sang mực tối **một lần**, phần mượt do `transition: color .7s`.
@@ -48,10 +56,10 @@ cuộn trong thẻ iOS Safari và momentum sau khi buông — tránh dừng đ�
 
 - `/` — trang chính. Trạng thái tween/spin/màu/độ lật trắng đọc từ console:
   `window.flower.getState()` → `{ s, theme, cam, fov, rot, spin, open, begun, arrived }` (s>1 = lò xo quá đà;
-  `theme` = tiến trình màu 0…5 theo section;
+  `theme` = tiến trình màu 0…6 theo section;
   `arrived: true` = lò xo P1→P0 đã lắng hẳn).
 - `window.flower.setPalette({ ramp:[5 hex], deep, glow:{halo,mid,core,streak}, tone, toneA, paper })` —
-  áp **một** bảng màu cho cả 6 theme (so màu trên cùng bố cục); bỏ qua field nào không truyền.
+  áp **một** bảng màu cho mọi theme (so màu trên cùng bố cục); bỏ qua field nào không truyền.
 - `debug/petal/` — soi một cánh, dáng cố định (dùng chung `shaders.glsl`).
 - `debug/petal_bud/` — orbit + sửa dáng cánh: kéo **Q0–Q3** và tay nắm **w1/w2** trên canvas,
   số liệu Q nhập theo **hệ trục u** (`s` dọc trục, `t` ngang trục; `t=0` = điểm nằm trên trục), giữ

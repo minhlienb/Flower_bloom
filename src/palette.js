@@ -12,9 +12,9 @@ export const PALETTES = {
   warm: { ramp: ['#f6aa0e', '#7c2262', '#a057a1', '#c694cb', '#f9dfe4'], deep: '#450724',
           glow: { halo: '#a057a1', mid: '#7c2262', core: '#f6aa0e', streak: '#fcd17b' }, bg: ['#150c11', '#251119'], ink: '#f2e7dc' },
 };
-// Palette by SECTION (6 sections): 01 purple ink · 02 PLUM ROSE · 03 CHARCOAL BONE · 04 FOREST LIME · 05 INK ICE · 06 blue paper.
+// Palette order follows the sections in index.html.
 // `tone` = background overlay (changes the background hue, NOT the text color); `paper` = transition to a light background (0..1).
-// The paper background (06) keeps the hard-coded blue caustics #0051ff, so its ramp must contrast in hue: navy blue + neutrals.
+// The final paper background keeps the hard-coded blue caustics #0051ff.
 export const THEMES = [
   { ...PALETTES.cool, tone: '#0d0d16', toneA: 0.0, paper: 0 },
   { ramp: ['#7C2262', '#A057A1', '#C694CB', '#E6C9E0', '#FBF2F7'], deep: '#2E0B24',   // PLUM / ROSE
@@ -29,5 +29,8 @@ export const THEMES = [
   { ramp: ['#0051FF', '#2A6CFF', '#6EA3FF', '#C4DDFF', '#F4F9FF'], deep: '#031338',   // INK / ICE
     glow: { halo: '#0030B8', mid: '#0051FF', core: '#E8F3FF', streak: '#FFFFFF' },
     tone: '#071026', toneA: 0.75, paper: 0 },
+  { ramp: ['#186077', '#278D9F', '#57D8FF', '#A6EDEA', '#E9FAF6'], deep: '#082F3C',   // BREATH
+    glow: { halo: '#13546C', mid: '#259CAE', core: '#BBF5FF', streak: '#FFB99F' },
+    tone: '#06191F', toneA: 1, paper: 0 },
   { ramp: P2_COL.ramp, deep: P2_COL.deep, glow: P2_COL.glow, tone: '#f5f4f0', toneA: 0.0, paper: 1 },  // paper: flower stays blue as in the reference image
 ];

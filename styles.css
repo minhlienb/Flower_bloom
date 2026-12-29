@@ -9,20 +9,26 @@ html{scrollbar-gutter:stable;-webkit-text-size-adjust:100%;text-size-adjust:100%
 body{color:var(--ink);font-family:Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased;
   -webkit-tap-highlight-color:transparent}
 ::selection{background:rgba(122,90,248,.35)}
-html.has-cursor,html.has-cursor :is(a,button){cursor:none}
-.cursor-trail{position:fixed;inset:0;width:100%;height:100%;z-index:10;pointer-events:none;
-  fill:none;stroke:var(--ink);stroke-width:3;stroke-linecap:round}
+html.has-cursor,html.has-cursor :is(a,button,summary,[role="button"],[role="link"],[onclick]){cursor:none}
+html.has-cursor #breath input{cursor:none}
+.cursor-trail,.cursor-guide{position:fixed;inset:0;width:100%;height:100%;z-index:10;pointer-events:none;
+  fill:none;stroke:var(--ink);stroke-linecap:round;stroke-linejoin:round}
+.cursor-guide[hidden]{display:none}
+.cursor-guide path{stroke-width:1;opacity:.75}
+.cursor-debug{position:fixed;inset:0;width:100%;height:100%;z-index:11;pointer-events:none}
+.cursor-debug[hidden]{display:none}
+.cursor-debug rect{fill:rgba(255,0,255,.1);stroke:#f0f;stroke-width:1}
+.cursor-debug circle{fill:#f0f;stroke:#fff;stroke-width:1.5}
 .mf-cursor{position:fixed;top:0;left:0;z-index:10;pointer-events:none;color:var(--ink);transition:opacity .15s}
 .mf-cursor.-hidden{opacity:0}
-.mf-cursor::before{content:'';position:absolute;inset:-16px;border-radius:50%;background:currentColor;
-  box-shadow:0 0 0 1px rgba(13,13,22,.4),0 1px 6px rgba(13,13,22,.3);
-  transition:transform .22s,opacity .22s}
-.mf-cursor.-pointer::before{transform:scale(3);opacity:.4}
-.mf-cursor.-active::before{transform:scale(.7)}
-.mf-cursor-inner::after{content:'';position:absolute;inset:-32px;border:4px solid transparent;
-  border-right-color:currentColor;border-radius:50%;transform:rotate(var(--bearing,0rad));opacity:0;transition:opacity .16s}
-.mf-cursor.guiding .mf-cursor-inner::after{opacity:.8}
-.mf-cursor.guiding.-pointer .mf-cursor-inner::after{inset:-56px}
+.cursor-arrow{position:absolute;left:-2.17px;top:-1.67px;width:26px;height:28.2px;overflow:visible;
+  fill:none;stroke:currentColor;stroke-width:2.8;stroke-linecap:round;stroke-linejoin:round;
+  transform-origin:2.17px 1.67px;transition:transform .2s}
+.mf-cursor.-active .cursor-arrow{transform:scale(.9)}
+.mf-cursor-inner::before{content:attr(data-label);position:absolute;left:28px;top:24px;
+  font:italic 400 18px/1 'Cormorant Garamond',Georgia,serif;color:currentColor;
+  opacity:0;transition:opacity .2s}
+.mf-cursor.has-label .mf-cursor-inner::before{opacity:1}
 
 /* ---------- Loading (agency-style): text + hairline + %, curtain slides up ---------- */
 html.is-loading{overflow:hidden}   /* only lock scrolling, without changing scrollHeight, so ScrollTrigger measures correctly */
@@ -96,21 +102,19 @@ body:has(.stack-overlay.open) .stack{--reveal-width:var(--cut-size)}
 }
 .stack-overlay{clip-path:inset(0 100% 0 0)}
 .stack-overlay.open{clip-path:inset(0)}
-body:has(.stack-overlay.open) .mf-cursor{color:#0d0d16}
+.mf-cursor.on-stack-overlay{color:#0d0d16}
 .verse{opacity:0;transform:translateY(22px);
   transition:opacity 1.5s ease .25s,transform 1.5s cubic-bezier(.16,.8,.24,1) .25s,color .7s cubic-bezier(.4,0,.2,1)}
 .sec.vin .verse{opacity:1;transform:none}
-/* Text "grows" character by character: blurred -> sharp, drifting gently like bubbles (stagger delay set inline in main.js) */
+/* Initial state for the GSAP heading timeline; color still follows the section palette in CSS. */
 .sectitle .ch{display:inline-block;opacity:0;transform:translateY(.3em) rotate(4deg);filter:blur(7px);
-  transition:opacity 1.1s ease,transform 1.1s cubic-bezier(.22,.9,.26,1),filter 1.1s ease,color .7s cubic-bezier(.4,0,.2,1);will-change:filter,transform}
-.sec.vin .sectitle .ch{opacity:1;transform:none;filter:blur(0)}
+  transition:color .7s cubic-bezier(.4,0,.2,1);will-change:filter,transform}
 
 /* ---------- html.lean: high browser zoom (dpr>=3) or narrow screen ----------
    At 500% zoom, one title glyph is ~440 device px, so `filter: blur(7px)` becomes ~70px of blur that must be rasterized again
    for each character whenever a section changes state; `text-shadow 24px` also grows tenfold. In this mode, remove blur/shadow,
    keeping opacity + translate effects (cheap, handled by the compositor) to avoid fps drops during scrolling and transitions. */
 html.lean .sectitle .ch{filter:none;will-change:auto}
-html.lean .sec.vin .sectitle .ch{filter:none}
 html.lean .verse{text-shadow:0 1px 2px rgba(0,0,0,.45)}
 /* Turn white (section 4 -> section 5): white background BELOW canvas (z-index 0 < canvas 1) — only the background changes, the flower stays intact */
 .daylight{position:fixed;inset:0;z-index:0;pointer-events:none;background:#f5f4f0;opacity:0}
@@ -126,6 +130,67 @@ html.lenis,html.lenis body{height:auto}
 main > .sec:last-child{align-content:end;justify-items:start;text-align:left;
   padding-bottom:clamp(48px,12vh,140px)}
 main > .sec:last-child .verse{margin-left:2px}
+
+/* Projects: the study is revealed in place, like the square over Stack. */
+main:has(.projects.vin) ~ canvas{opacity:.08}
+.sec.projects{justify-items:start;text-align:left}
+.project{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:clamp(18px,4vw,56px);
+  width:100%;margin-top:clamp(12px,3svh,34px);border-block:1px solid #c0f7ff38}
+.project-trigger,#breath button{appearance:none;border:0;background:none;color:inherit;font:inherit;cursor:pointer}
+.project-trigger{display:grid;justify-items:start;align-content:center;gap:14px;width:100%;padding:28px 0;text-align:left}
+.project-name{font:italic 400 clamp(42px,4.8vw,78px)/1 'Cormorant Garamond',Georgia,serif}
+.project-description{max-width:25ch;font:italic 400 clamp(21px,2vw,30px)/1.4 'Cormorant Garamond',Georgia,serif;
+  color:#c8dcdf;text-wrap:balance}
+.project-action,.breath-toggle{display:flex;align-items:center;gap:14px;letter-spacing:.2em;text-transform:uppercase}
+.project-action{margin-top:clamp(10px,3vh,30px);font:300 11px/1 Inter,var(--sys-sans)}
+.breath-panel{width:min(37vw,54svh,440px);min-height:0;aspect-ratio:1;display:grid;grid-template-rows:minmax(0,1fr) auto;
+  justify-items:center;align-items:center;gap:8px;padding:clamp(12px,2vw,24px);
+  background:radial-gradient(ellipse at center,#0c3440,transparent 68%),#06191f;
+  border:1px solid #b4f4ff38;color:#edfcff;container-type:inline-size;
+  clip-path:inset(0 100% 0 0);pointer-events:none}
+.project.is-open .breath-panel{clip-path:inset(0);pointer-events:auto}
+.breath-dial{position:relative;width:min(66%,34svh);aspect-ratio:1;border-radius:50%;border:1px solid #9fe2eb4a;
+  display:grid;place-content:center;justify-items:center;container-type:inline-size}
+.breath-orb{position:absolute;inset:0;border-radius:50%;color:#57d8ff;
+  background:radial-gradient(closest-side,transparent 26%,color-mix(in srgb,currentColor 19%,transparent) 79%,transparent);
+  box-shadow:0 0 54px color-mix(in srgb,currentColor 12%,transparent),inset 0 0 42px #c1fbff15}
+.breath-orb::before{content:'';position:absolute;inset:0;
+  background:conic-gradient(from 40deg,#edffff,currentColor 14%,#8de4eb55 29%,currentColor 47%,#fff4dc 58%,#ffa986 66%,currentColor 77%,#edffff);
+  mask:url('src/breath.svg') center/contain no-repeat}
+.breath-hand{position:absolute;inset:0;pointer-events:none}
+.breath-hand::before{content:'';display:block;width:6px;height:6px;border-radius:50%;margin:-3px auto;
+  background:#edfcff;box-shadow:0 0 12px #57d8ff}
+.breath-cue,.breath-toggle{position:relative;text-shadow:0 1px 6px #06191f,0 0 16px #06191f}
+.breath-cue{font:italic 400 10.5cqw/1 'Cormorant Garamond',Georgia,serif}
+#breath .breath-toggle{min-height:44px;padding:0 10px;font-size:clamp(9px,3.5cqw,11px)}
+#breath button:hover{color:#8ce9f6}
+#breath footer{width:100%}
+#breath fieldset{display:flex;justify-content:center;gap:clamp(10px,3cqw,24px);padding:0;border:0;margin:0}
+#breath label{position:relative;display:grid;place-items:center;min-height:44px;cursor:pointer;
+  font-size:clamp(11px,3.4cqw,16px);color:#b3cbcf;border-bottom:1px solid transparent;white-space:nowrap}
+#breath input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+#breath label:has(:checked){color:#edfcff;border-color:currentColor}
+.project-trigger:focus-visible,#breath :is(button:focus-visible,label:has(:focus-visible)){outline:2px solid #9be6ef;outline-offset:5px}
+#breath .breath-toggle:focus-visible{outline-offset:-4px}
+.breath-timing{margin:6px 0 0;text-align:center;font-size:clamp(9px,2.5cqw,12px);line-height:1.5;color:#bedade}
+@media (prefers-reduced-motion:no-preference){
+  .breath-panel{transition:clip-path .36s cubic-bezier(.4,0,.2,1)}
+  .project.is-open .breath-panel{transition-duration:.52s;transition-timing-function:cubic-bezier(.22,1,.36,1)}
+}
+@media (max-width:640px){
+  .project{grid-template-columns:1fr;justify-items:center;gap:0;margin-top:0}
+  .project-trigger{gap:8px;padding:16px 0}
+  .project-name{font-size:36px}
+  .project-description{font-size:20px}
+  .project-action{margin-top:8px}
+  .breath-panel{width:min(100%,47svh,400px);margin-bottom:16px}
+}
+@media (max-height:480px){
+  .breath-panel{padding:10px;gap:4px}
+  .breath-dial{width:min(48%,23svh)}
+  #breath label,#breath .breath-toggle{min-height:36px}
+  .breath-timing{margin-top:2px}
+}
 
 /* Print-style frame: two nested hairlines, like a luxury book cover */
 .frame{position:fixed;inset:26px;border:1px solid var(--hair);pointer-events:none;z-index:3}

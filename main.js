@@ -6,6 +6,8 @@
 import { PALETTES, THEMES } from './src/palette.js';
 import { createCaustics } from './src/caustics.js';
 import { createDust } from './src/dust.js';
+import { initBreath } from './src/breath.js';
+import { createTitleMotion } from './src/title-motion.js';
 
 const N = 120, M = 28;
 // Blooms FROM THE INSIDE OUT: the inner layer (short petals, s=0.30) opens first and finishes early (delayEnd 0.70);
@@ -344,14 +346,9 @@ async function initScene(shaders) {
   if (loaderEl) loaderEl.style.background = bgGrad;   // curtain matches the page background, with no seam during the wipe
   document.documentElement.style.setProperty('--ink', PAL.ink);   // ivory text from the palette
   const pno = document.getElementById('pno');
-  // #A poetic touch: split headings into characters + reveal verses when sections enter the viewport (IntersectionObserver, no pinning)
   const secs = [...document.querySelectorAll('.sec')];
   const SECN = Math.max(2, secs.length);   // section count determines color and camera pacing
-  secs.forEach(el => {
-    const t = el.querySelector('.sectitle');
-    if (t) t.innerHTML = [...t.textContent].map((c, i) =>
-      `<span class="ch" style="transition-delay:${(i * 55 + (i % 3) * 90)}ms">${c === ' ' ? '&nbsp;' : c}</span>`).join('');
-  });
+  const titleMotion = createTitleMotion(secs);
   let scrollMax = 0, secBounds = [];
   const measureLayout = () => {
     scrollMax = Math.max(0, document.documentElement.scrollHeight - innerHeight);
@@ -397,7 +394,7 @@ async function initScene(shaders) {
     vertexShader: shaders.GLOW_VERT, fragmentShader: shaders.GLOW_FRAG, transparent: true, depthWrite: false, depthTest: false }));
   glow.renderOrder = 0; group.add(glow);
   const { caustics, cauU, cauRT } = createCaustics({ renderer, scene, camera, U });
-  // Six section palettes pre-parsed into THREE.Color (no allocations in the loop)
+  // Section palettes pre-parsed into THREE.Color (no allocations in the loop)
   const TH = THEMES.map((t) => ({
     ramp: t.ramp.map((h) => new THREE.Color(h)),
     deep: new THREE.Color(t.deep),
@@ -459,6 +456,7 @@ async function initScene(shaders) {
     if (next === lean) return;
     lean = next;
     document.documentElement.classList.toggle('lean', lean);
+    titleMotion?.setLean(lean);
     if (lean) { secs.forEach((el) => { el.style.transform = ''; }); }   // clear residual skew
   };
   const fit = () => {
@@ -534,7 +532,7 @@ async function initScene(shaders) {
     colorFade = 0;
   }
   addEventListener('click', (event) => {
-    if (!begun || event.defaultPrevented || event.target.closest('a, button, input, textarea, select, [contenteditable]') ||
+    if (!begun || event.defaultPrevented || event.target.closest('dialog, a, button, input, textarea, select, [contenteditable]') ||
         !window.getSelection().isCollapsed) return;
     fadeToOffset((paletteOffset + 1) % TH.length);
   }, { signal });
@@ -552,11 +550,12 @@ async function initScene(shaders) {
   const begin = () => {
     if (begun) return;
     begun = true;
+    document.documentElement.dataset.cursorBackground = 'click';
     scrollBlend = 1; scrollVel = 0; spinProg = 1;        // lock in the exact P1 state at reveal
     arrWall = performance.now();
     arrRec = true; arrI = 0; arrCount = 0; arrMaxMs = 0; arrMaxAt = 0;   // measure landing frame times separately
     document.documentElement.classList.remove('is-loading');
-    renderer.domElement.style.opacity = '1';            // canvas fades in as the curtain opens
+    renderer.domElement.style.opacity = '';             // let the active section control the canvas fade
     lenis?.start();
     requestAnimationFrame(() => trigger?.refresh?.());   // ScrollTrigger remeasures after scrolling is unlocked
   };
@@ -659,7 +658,15 @@ async function initScene(shaders) {
     // Reveal verse/heading as the section passes the middle of the viewport (viewport center within section bounds)
     const vc = scrollY + innerHeight * 0.5;
     const key = secs.map((el, i) => (secBounds[i] && secBounds[i][0] <= vc && vc < secBounds[i][1]) ? '1' : '0').join('');
-    if (key !== vinKey) { vinKey = key; secs.forEach((el, i) => el.classList.toggle('vin', key.charAt(i) === '1')); }
+    if (key !== vinKey) {
+      vinKey = key;
+      secs.forEach((el, i) => {
+        const active = key.charAt(i) === '1';
+        if (el.classList.contains('vin') === active) return;
+        el.classList.toggle('vin', active);
+        titleMotion?.setActive(i, active);
+      });
+    }
     // ---- SECTION COLORS ----
     // Continuous progress 0..SECN-1 (section 1 -> last section), slightly delayed by exponential lag for smooth color changes.
     // Each section has a palette: petals + glow + deep (shader) and background hue (tone). Text does NOT change color.
@@ -788,7 +795,9 @@ async function initScene(shaders) {
     }
   });
   const dispose = () => {
+    delete document.documentElement.dataset.cursorBackground;
     ac.abort(); trigger?.kill(); renderer.setAnimationLoop(null);
+    titleMotion?.dispose();
     group.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); });
     dust.geometry.dispose(); foregroundDust.geometry.dispose(); dust.material.dispose(); // Shared material.
     glowTex.dispose(); dustSprite.dispose(); cauRT.dispose();   // texture/RT bake
@@ -850,6 +859,7 @@ async function initScene(shaders) {
   } catch (err) {
     console.error('Không khả thi:', err);            // still open the loader to avoid leaving the page stuck
   }
+  initBreath();
   prog(100);
   // Loader opened itself before the app was ready: release the P1->P0 spring as soon as the first frame is drawn (canvas still hidden -> no flash)
   if (window.__revealMode === 'fallback') { if (app) app.begin(); return; }
