@@ -2,7 +2,7 @@
 
 **Minh Liên** — Freelance Creative Developer · Remote
 
-**Live: <https://minhlienb.vercel.app>**
+**Live: <https://zerovers.com>**
 
 A single-page portfolio: an 18-petal flower built with Three.js and custom WebGPU/WGSL shaders, with a WebGL/GLSL fallback and scroll-driven motion.
 
@@ -11,7 +11,7 @@ A single-page portfolio: an 18-petal flower built with Three.js and custom WebGP
 - 18 instanced petals · 60,462 line segments · Three.js r128 scene graph with custom vertex/fragment shaders
 - Spring-physics motion; per-section color transitions via two compositing-only DOM layers — no repaint
 - Compact FPS display: `?fps=1`, or toggle it in the console with `flower.showFPS()` / `flower.showFPS(false)`
-- Built-in HUD: live fps / p95 / p99 frame-time — open [`?stats=1`](https://minhlienb.vercel.app/?stats=1) to see the measurements
+- Built-in HUD: live fps / p95 / p99 frame-time — open [`?stats=1`](https://zerovers.com/?stats=1) to see the measurements
 - Static deploy, no build step
 
 ## Explore
